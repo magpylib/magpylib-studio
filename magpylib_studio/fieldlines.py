@@ -992,7 +992,9 @@ SEGMENTS_PER_RING = 2
 SEGMENTS_PER_CYLINDER = 7
 
 
-def page_field_why(sources, sensors, computes=PAGE_KERNELS, regions=None):
+def page_field_why(
+    sources, sensors, computes=PAGE_KERNELS, regions=None, keys=None, movable=()
+):
     """What a saved page needs to draw `sensors`' lines again where they are
     dragged, with no python behind it (#176): the sources at their last
     step, each in its own frame as the compiled kernels take it -- a
@@ -1004,7 +1006,11 @@ def page_field_why(sources, sensors, computes=PAGE_KERNELS, regions=None):
     writes at every step. Wires, rings, balls and dipoles only where
     `computes` names their kernels (`PAGE_KERNELS`). `regions`: the regions
     set on sensors (`set_field_region`), by key, in each sensor's own frame,
-    which the page lays its grids over as the session does.
+    which the page lays its grids over as the session does. `keys`:
+    ``{id(source): ids}``, the ids each source is drawn under, its own
+    first, then the groups holding it, out; `movable`: the ids the page may
+    move, magnets, coils and groups of them (#178), as the session finds
+    them (`_page_movable`).
 
     ``(field, None)``, or ``(None, why)`` where a source is of a kind the
     kernels do not compute, more magnets, wire segments and triangles than
@@ -1014,7 +1020,9 @@ def page_field_why(sources, sensors, computes=PAGE_KERNELS, regions=None):
     cuboids, cylinders, sheets, wires, rings, balls, dipoles, meshes, unknown = (
         [] for _ in range(9)
     )
+    keys = keys or {}
     for source in sources:
+        own = keys.get(id(source), [])
         source = at_step(source)
         if (
             isinstance(source, magpy.magnet.TriangularMesh)
@@ -1026,7 +1034,7 @@ def page_field_why(sources, sensors, computes=PAGE_KERNELS, regions=None):
             continue
         charged = _charged_faces(source)
         if charged is not None:
-            meshes.append(charged)
+            meshes.append({**charged, "keys": own})
         elif "sphere_field" in computes and isinstance(source, magpy.magnet.Sphere):
             balls.append(
                 {
@@ -1035,6 +1043,7 @@ def page_field_why(sources, sensors, computes=PAGE_KERNELS, regions=None):
                         source.polarization, dtype=float
                     ).tolist(),
                     **_pose(source),
+                    "keys": own,
                 }
             )
         elif "dipole_field" in computes and isinstance(source, magpy.misc.Dipole):
@@ -1042,6 +1051,7 @@ def page_field_why(sources, sensors, computes=PAGE_KERNELS, regions=None):
                 {
                     "moment": np.asarray(source.moment, dtype=float).tolist(),
                     **_pose(source),
+                    "keys": own,
                 }
             )
         elif "polyline_field" in computes and isinstance(
@@ -1053,6 +1063,7 @@ def page_field_why(sources, sensors, computes=PAGE_KERNELS, regions=None):
                     "vertices": np.asarray(source.vertices, dtype=float).tolist(),
                     "current": float(np.ravel(source.current)[-1]),
                     **_pose(source),
+                    "keys": own,
                 }
             )
         elif "circle_field" in computes and isinstance(source, magpy.current.Circle):
@@ -1062,6 +1073,7 @@ def page_field_why(sources, sensors, computes=PAGE_KERNELS, regions=None):
                     "diameter": float(np.ravel(source.diameter)[-1]),
                     "current": float(np.ravel(source.current)[-1]),
                     **_pose(source),
+                    "keys": own,
                 }
             )
         elif (
@@ -1077,6 +1089,7 @@ def page_field_why(sources, sensors, computes=PAGE_KERNELS, regions=None):
                         source.polarization, dtype=float
                     ).tolist(),
                     **_pose(source),
+                    "keys": own,
                 }
             )
         elif _cuboid(source):
@@ -1087,6 +1100,7 @@ def page_field_why(sources, sensors, computes=PAGE_KERNELS, regions=None):
                         source.polarization, dtype=float
                     ).tolist(),
                     **_pose(source),
+                    "keys": own,
                 }
             )
         elif _charge_sheet(source) and hasattr(source, "charge_densities"):
@@ -1097,6 +1111,7 @@ def page_field_why(sources, sensors, computes=PAGE_KERNELS, regions=None):
                     "triangles": _float64(source.triangles),
                     "charge_densities": _float64(source.charge_densities),
                     **_pose(source),
+                    "keys": own,
                 }
             )
         else:
@@ -1167,6 +1182,7 @@ def page_field_why(sources, sensors, computes=PAGE_KERNELS, regions=None):
         "dipoles": dipoles,
         "meshes": meshes,
         "sensors": moved,
+        "movable": sorted(movable),
     }
     return field, None
 

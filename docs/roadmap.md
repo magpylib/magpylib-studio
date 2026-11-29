@@ -287,6 +287,12 @@ unanswered for two days because nobody asked them.
   subplots in the widget backend, a plot against a variable with goal seek on
   it, a probe line's profile, or none. Recommended: magpylib's subplots, scoped
   by its own `show()` spec; it supersedes 0055's rejection of subplots.
+- **One copy of the grid rules** (after #178): `pagefield.mjs` keeps a second
+  copy of `_field_lines`' grid rules -- where a grid goes, flat or a box, a set
+  region's, the slide at release -- which every page feature makes larger.
+  Recommended: the view lays grids itself and asks python only for the field and
+  inside at points, as the page asks the kernels, and python's copy goes;
+  against it, a round trip a grid, and run frames asking the same.
 
 Decided 2026-10-24, on Alex's go-ahead: R7's open solver is material-response's
 `[fem]` extra, before the Maxwell emitter (0037); R5's pointing comes before the

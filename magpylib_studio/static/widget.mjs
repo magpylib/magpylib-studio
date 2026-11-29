@@ -1100,8 +1100,8 @@ function render({ model, el }) {
     chooseText.textContent = `Save ${said.join(", ")}`;
     editableBox.checked = choosing.editable;
     editableChip.title = choosing.editable
-      ? "Sensors can be dragged in the page, their field lines drawn again -- click for a page that only shows"
-      : "The page only shows -- click to let its sensors be dragged";
+      ? "Sensors, and magnets and coils where nothing is solved, can be dragged in the page, their field lines drawn again -- click for a page that only shows"
+      : "The page only shows -- click to let its sensors, magnets and coils be dragged";
     for (const chip of variantsEl.querySelectorAll(".magpy-vars-chip")) {
       chip.classList.toggle("magpy-left-out", out.has(chip.textContent));
       chip.title = out.has(chip.textContent)
@@ -2895,7 +2895,11 @@ function render({ model, el }) {
       editButton,
       blocked ??
         (state === "page"
-          ? "Edit — move and turn the sensors; their field lines are computed in this page (WebAssembly). Again to put the handles away"
+          ? `Edit — move and turn the sensors${
+              model.get("payload")?.page_field?.movable?.length
+                ? ", magnets and coils"
+                : ""
+            }; their field lines are computed in this page (WebAssembly). Again to put the handles away`
           : EDIT_TITLE),
     );
   }
@@ -3642,12 +3646,17 @@ function render({ model, el }) {
   draw();
 
   /** Hand the browser the file python wrote, as a download. */
-  function download({ html, filename, note }) {
+  function download({ html, filename, note, fixed }) {
     const href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     save(href, filename);
-    // why its field lines cannot follow a sensor dragged in it (#176)
+    // why its field lines cannot follow a sensor dragged in it (#176), or
+    // a magnet or a coil (#178)
     if (note)
       notify(`Saved ${filename}: its sensors cannot be dragged, ${note}`);
+    else if (fixed)
+      notify(
+        `Saved ${filename}: its magnets and coils stay where they are, ${fixed}`,
+      );
     setTimeout(() => URL.revokeObjectURL(href), 60_000);
   }
 

@@ -802,7 +802,54 @@ def page_drag(out):
             if item["object_id"] == "probe"
         ]
         drags.append({"edit": edit, "lines": lines})
-    return {"frames": view.frames, "drags": drags, "arrows": page_arrows(out)}
+    return {
+        "frames": view.frames,
+        "drags": drags,
+        "arrows": page_arrows(out),
+        "sources": page_sources(out),
+    }
+
+
+#: How `page-sources.html`'s magnet is dragged, from the origin: off the
+#: probe's plane, which takes its lines through a box, then turned about x.
+PAGE_SOURCE_DRAGS = [
+    {"position": [0.004, 0.003, 0.0]},
+    {"orientation": [30.0, 0.0, 0.0]},  # degrees, as the view writes it
+]
+
+
+def page_sources(out):
+    """``page-sources.html`` -- a magnet beside a probe, nothing solved,
+    which the page moves and turns and draws the probe's lines again for
+    (#178) -- and the probe's lines a live view draws after each of
+    `PAGE_SOURCE_DRAGS` in turn."""
+    from magpylib_studio import grid
+
+    magnet = magpy.magnet.Cuboid(
+        polarization=(0, 0, 1),
+        dimension=(0.01, 0.01, 0.005),
+        style={"label": "magnet"},
+    )
+    probe = magpy.Sensor(
+        position=(0, 0, 0.012),
+        pixel=grid(0.02, 5, plane="xz"),
+        style={"label": "probe", "pixel": {"field": {"source": "B"}}},
+    )
+    view = SceneWidget(magnet, probe, field_lines=True)
+    view.write_html(out / "page-sources.html")
+    session = view._session
+    drags = []
+    for edit in PAGE_SOURCE_DRAGS:
+        session.begin_interaction()
+        session.apply_edits([{"objectId": "magnet", **edit}])
+        session.end_interaction()
+        (lines,) = [
+            item
+            for item in session.get_scene()["fieldlines"]
+            if item["object_id"] == "probe"
+        ]
+        drags.append({"edit": edit, "lines": lines})
+    return {"drags": drags}
 
 
 def page_arrows(out):

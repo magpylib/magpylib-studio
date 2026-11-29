@@ -2049,6 +2049,8 @@ class SceneWidget(anywidget.AnyWidget):
             field, why = _page_field_why(session)
             if field is not None:
                 state["payload"] = {**state["payload"], "page_field": field}
+                if field.get("fixed"):
+                    state["page_fixed"] = field["fixed"]
         elif page and session is not None and session.draws_field:
             why = "it was saved to only show"
         if page and why:
@@ -2290,6 +2292,8 @@ class SceneWidget(anywidget.AnyWidget):
                         "job": job,
                         # why its sensors cannot be dragged in it, if so
                         "note": saved["state"].get("page_why"),
+                        # or why its magnets and coils stay where they are
+                        "fixed": saved["state"].get("page_fixed"),
                     }
                 )
                 return

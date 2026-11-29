@@ -1751,6 +1751,19 @@ def _applied_field_as_source(doc):
     ]
 
 
+def _solved_part(sources):
+    """Whether `sources` hold a solved part, which a saved page cannot move
+    anything beside (#178): a face-charge sheet, a body a solve by cells
+    set, or a source that takes a susceptibility, whose solution follows
+    from where everything stands."""
+    from magpylib_studio import fieldlines
+
+    return any(
+        fieldlines._sheet(s) or threejs.solved_by_cells(s) or threejs._responds(s)
+        for s in sources
+    )
+
+
 def _unapplied_responders(creates, raw, removed):
     """The live parts among `creates` that respond to an applied field -- a
     susceptibility not zero on them or a parent, or a solved sheet -- and
@@ -4972,12 +4985,81 @@ class MagpylibStudioSession:
         }
         if not sensors:
             return None, None
-        return fieldlines.page_field_why(
-            fieldlines.sources_of(self.scene),
+        sources = fieldlines.sources_of(self.scene)
+        keys = {}
+        for source in sources:
+            chain, at = [], source
+            while at is not None:
+                key = key_of.get(id(at))
+                if key is not None and key not in chain:
+                    chain.append(key)
+                at = getattr(at, "parent", None)
+            keys[id(source)] = chain
+        field, why = fieldlines.page_field_why(
+            sources,
             sensors,
             fieldlines.PAGE_KERNELS if computes is None else computes,
             regions=self.field_regions,
+            keys=keys,
+            movable=self._page_movable(sources),
         )
+        if field is None:
+            return field, why
+        if _solved_part(sources):
+            # said after the export (`_export_more`), the sensors still moving
+            field["fixed"] = "a part of it is solved, which a move would change"
+        elif any(
+            threejs._reads_the_field(obj) and key not in field["sensors"]
+            for key, obj in self._objs.items()
+        ):
+            # a sensor whose pixels show the field the page does not draw
+            # again would read as saved beside a magnet moved
+            field["movable"] = []
+            field["fixed"] = "a sensor's pixels read the field where the page cannot"
+        return field, why
+
+    def _page_movable(self, sources):
+        """The ids a saved page may move with no python behind it (#178):
+        magnets, coils and groups of them, each with no path and none inside
+        it on one, and no sensor inside it -- nor part of a pattern alone: a
+        group holding a pattern's source and all its copies moves it. None
+        where the scene holds a solved part -- a sheet, a body a solve by
+        cells set, a source that takes a susceptibility -- whose solution a
+        move would change."""
+        if _solved_part(sources):
+            return []
+        drawn = {id(s) for s in sources}
+        key_of = self._names_of_objects()
+        source_of = {c: s for s, made in self._derived.items() for c in made}
+
+        def whole(inside):
+            # a pattern moves as one piece where all of it moves: its source
+            # and every copy, as the view carries a group (`_collections`)
+            held = {key_of.get(id(o)) for o in inside}
+            return all(
+                set(self._derived.get(k, ())) <= held
+                and (k not in source_of or source_of[k] in held)
+                for k in held
+            )
+
+        movable = []
+        for key, obj in self._objs.items():
+            if (
+                isinstance(obj, magpy.Sensor)
+                or key in source_of
+                or key in self._derived
+            ):
+                continue
+            inside = list(getattr(obj, "children_all", ()))
+            leaves = [o for o in (obj, *inside) if not isinstance(o, magpy.Collection)]
+            if (
+                leaves
+                and all(id(o) in drawn for o in leaves)
+                and all(o._get_path_len() == 1 for o in (obj, *inside))
+                and whole(inside)
+            ):
+                movable.append(key)
+        return movable
 
     def _run_readings(self):
         """What the sensors whose pixels are drawn read along a run whose

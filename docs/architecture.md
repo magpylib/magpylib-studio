@@ -353,6 +353,25 @@ the sensor's colour range while the map shows (`colorbar.mjs`). A run's frames
 lay the same grids (`_frame_field`), and a saved page lays them itself
 (`pagefield.mjs`), held to python by `tests/test_page_field.py`.
 
+**A saved page's editor** (`pageEditor` in `pagefield.mjs`) answers the view's
+`begin`, `preview`, `commit`, undo and reset as a session does, from the
+`page_field` the export puts in the payload (`fieldlines.page_field_why`): each
+source in its own frame with `keys`, the ids it is drawn under out to the
+outermost group, each sensor the page draws again, the grid rules, and
+`movable`, the magnets, coils and groups of them the session lets it move
+(`_page_movable`,
+[0061](decisions.md#0061-a-page-moves-magnets-where-nothing-is-solved)). A
+sensor dragged keeps its grid while its pixels are on it, as `_field_lines`
+does. A source dragged moves every source whose `keys` hold its id, by the rigid
+move its edit makes against the payload's `anchors` and `orientations`
+(`moveOf`, `reposed`). On each sensor's grid, laid at the drag's first frame
+round the sources where they stood, the field of what stays still is computed
+once and the moved sources' every frame (`splitSources`). At the release every
+sensor's lines are laid again at rest. A magnet of triangles keeps its
+`ChargeSheet`, built in its own frame, and its body is laid again in the world.
+What the moved objects draw is carried rigidly (`carried`), and every sensor's
+pixels read the field again (`pixelsAt`).
+
 It says the scene's scale one of three ways (`setAxes`, the widget's `axes`): by
 default a view cube and a scale bar, drawn into the canvas's corner after the
 scene in the same frame -- at rest only the cube's x, y, z arrows, small, seen

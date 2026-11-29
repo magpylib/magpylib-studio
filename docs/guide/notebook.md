@@ -299,10 +299,11 @@ away. A drag is recorded as it goes and is one step to undo; the notebook hears
 of it once, when it ends — in marimo, the cells that read
 `mo.ui.anywidget(studio)` re-run then, not on every frame. It needs a live
 kernel: without one the view says so and puts the object back. A page saved with
-`write_html` moves only its sensors, drawing their field lines again itself
-where it carries material-response's field kernels (0.15.0 on). The handles and
-their keys are the panel's — **W** moves, **E** turns, **R** resizes, **P** aims
-a polarization, **Q** puts them away; **X**/**Y**/**Z** hold a drag to one axis
+`write_html` moves its sensors, and its magnets and coils where nothing is
+solved, drawing the field lines again itself where it carries
+material-response's field kernels (0.15.0 on). The handles and their keys are
+the panel's — **W** moves, **E** turns, **R** resizes, **P** aims a
+polarization, **Q** puts them away; **X**/**Y**/**Z** hold a drag to one axis
 and **A** frees it, **L** swaps the world's axes for the object's own, **S**
 snaps — and a column down the view's right-hand side has the same. The corner
 reads out the numbers a drag is changing, in the scene's units, and takes a
