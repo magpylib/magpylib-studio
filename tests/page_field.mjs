@@ -120,6 +120,7 @@ if (asked.moved) {
       pixels: after.pixels ?? [],
       anchors: after.anchors,
       orientations: after.orientations,
+      ranges: after.ranges,
     }),
   );
   process.exit(0);

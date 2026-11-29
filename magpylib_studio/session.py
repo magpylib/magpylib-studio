@@ -1751,6 +1751,13 @@ def _applied_field_as_source(doc):
     ]
 
 
+def _and_parents(obj):
+    """`obj`, then each group holding it, out."""
+    while obj is not None:
+        yield obj
+        obj = getattr(obj, "parent", None)
+
+
 def _solved_part(sources):
     """Whether `sources` hold a solved part, which a saved page cannot move
     anything beside (#178): a face-charge sheet, a body a solve by cells
@@ -4995,20 +5002,21 @@ class MagpylibStudioSession:
                     chain.append(key)
                 at = getattr(at, "parent", None)
             keys[id(source)] = chain
+        solved = _solved_part(sources)
         field, why = fieldlines.page_field_why(
             sources,
             sensors,
             fieldlines.PAGE_KERNELS if computes is None else computes,
             regions=self.field_regions,
             keys=keys,
-            movable=self._page_movable(sources),
+            movable=[] if solved else self._page_movable(sources, key_of),
         )
         if field is None:
             return field, why
-        if _solved_part(sources):
+        if solved:
             # said after the export (`_export_more`), the sensors still moving
             field["fixed"] = "a part of it is solved, which a move would change"
-        elif any(
+        elif field["movable"] and any(
             threejs._reads_the_field(obj) and key not in field["sensors"]
             for key, obj in self._objs.items()
         ):
@@ -5018,18 +5026,14 @@ class MagpylibStudioSession:
             field["fixed"] = "a sensor's pixels read the field where the page cannot"
         return field, why
 
-    def _page_movable(self, sources):
-        """The ids a saved page may move with no python behind it (#178):
-        magnets, coils and groups of them, each with no path and none inside
-        it on one, and no sensor inside it -- nor part of a pattern alone: a
-        group holding a pattern's source and all its copies moves it. None
-        where the scene holds a solved part -- a sheet, a body a solve by
-        cells set, a source that takes a susceptibility -- whose solution a
-        move would change."""
-        if _solved_part(sources):
-            return []
+    def _page_movable(self, sources, key_of):
+        """The ids a saved page may move with no python behind it (#178),
+        in a scene with no solved part (`_solved_part`): magnets, coils and
+        groups of them, each with no path and none inside it on one, and no
+        sensor inside it -- nor part of a pattern alone, a source, a copy or
+        anything inside one: a group holding a pattern's source and all its
+        copies moves it. `key_of` is `_names_of_objects`."""
         drawn = {id(s) for s in sources}
-        key_of = self._names_of_objects()
         source_of = {c: s for s, made in self._derived.items() for c in made}
 
         def whole(inside):
@@ -5044,11 +5048,11 @@ class MagpylibStudioSession:
 
         movable = []
         for key, obj in self._objs.items():
-            if (
-                isinstance(obj, magpy.Sensor)
-                or key in source_of
-                or key in self._derived
+            if isinstance(obj, magpy.Sensor) or any(
+                key_of.get(id(at)) in source_of or key_of.get(id(at)) in self._derived
+                for at in _and_parents(obj)
             ):
+                # a pattern's part moved alone: only a rebuild places the rest
                 continue
             inside = list(getattr(obj, "children_all", ()))
             leaves = [o for o in (obj, *inside) if not isinstance(o, magpy.Collection)]

@@ -567,6 +567,9 @@ def test_a_page_moves_a_magnet_or_a_coil_and_draws_as_python(
         if want["object_id"] in sensors and want.get("vectors"):
             (have,) = [p for p in got["pixels"] if p["object_id"] == want["object_id"]]
             np.testing.assert_allclose(have["vectors"], want["vectors"], atol=1e-6)
+    # the box framing the scene holds what moved
+    for k, (low, high) in enumerate(got["ranges"]):
+        assert low <= got["anchors"][key][k] <= high
     for name in [key, *python["collections"].get(key, [])]:
         np.testing.assert_allclose(
             got["anchors"][name], python["anchors"][name], atol=1e-12
@@ -589,3 +592,41 @@ def test_a_solved_scene_moves_its_sensors_only():
     assert field["movable"] == []
     assert field["fixed"]  # and the export says why
     assert field["sensors"]
+
+
+def test_a_page_moves_a_pattern_whole_only():
+    """#178: a pattern's part moved alone -- its source, a copy, a magnet
+    inside one -- would leave the rest where it was, which only a rebuild
+    places: the group holding all of it moves, they stay."""
+    from magpylib_studio import duplicate_along, scene
+    from magpylib_studio.widget import SceneWidget, _page_field
+
+    @scene
+    def patterned():
+        everything = magpy.Collection(style_label="everything")
+        group = magpy.Collection(style_label="group")
+        everything.add(group)
+        group.add(
+            magpy.magnet.Cuboid(
+                dimension=(0.005,) * 3, polarization=(0, 0, 1), style_label="a"
+            ),
+            magpy.magnet.Cuboid(
+                dimension=(0.005,) * 3,
+                polarization=(0, 0, 1),
+                position=(0, 0.008, 0),
+                style_label="b",
+            ),
+        )
+        probe = magpy.Sensor(
+            pixel=[(x, 0, 0) for x in (-0.01, 0, 0.01)],
+            position=(0, 0, 0.015),
+            style_label="probe",
+        )
+        probe.style.pixel.field.source = "B"
+        duplicate_along(group, 3, (0.015, 0, 0))
+        return everything, probe
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        view = SceneWidget(patterned.build(), field_lines=True)
+    assert _page_field(view._session)["movable"] == ["everything"]

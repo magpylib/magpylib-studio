@@ -1,6 +1,6 @@
 /**
- * A sensor dragged on a saved page, its field lines drawn again by the page
- * itself (#176): no python behind it, material-response's compiled kernels
+ * A sensor dragged on a saved page, or a magnet or a coil (#178), its field
+ * lines drawn again by the page itself (#176): no python behind it, material-response's compiled kernels
  * instead -- a magnet's B, a solved sheet's H -- loaded from the page.
  *
  * What python sends a view, the page works out here, by the same rules
@@ -1096,6 +1096,29 @@ function carried(i, carry) {
   return moved;
 }
 
+/** `ranges`, the scene's box as magpylib framed it ([[low, high]] an axis),
+ *  grown to hold `items` where a drag carried them: the box and the view
+ *  cube frame what moved, as the live view's do. Grown only -- magpylib's
+ *  own would shrink too where something left an edge. */
+function widened(ranges, items) {
+  if (!Array.isArray(ranges) || ranges.length !== 3) return ranges;
+  const out = ranges.map((r) => [...r]);
+  for (const i of items) {
+    for (const name of ["position", "streams", "origins"]) {
+      const run = i?.[name];
+      if (!Array.isArray(run) || run.length % 3 !== 0) continue;
+      for (let n = 0; n < run.length; n++) {
+        const v = run[n];
+        if (typeof v !== "number" || !Number.isFinite(v)) continue;
+        const k = n % 3;
+        if (v < out[k][0]) out[k][0] = v;
+        if (v > out[k][1]) out[k][1] = v;
+      }
+    }
+  }
+  return out;
+}
+
 // --- the editor --------------------------------------------------------------
 
 /** The version of material-response's kernel API this page is written
@@ -1103,10 +1126,11 @@ function carried(i, carry) {
  *  used, and the page's lines stay as they were saved. */
 export const KERNELS_API = 1;
 
-/** What a page drags its sensors with, for the view (`widget.mjs`), as a
- *  python session's editor answers it: `begin`, `preview`, `commit`,
- *  `cancel`, `scene`, `undo`, `redo` -- and `movable`, which sensors of the
- *  scene shown it can move, alone and with no path. `kernels` are what the
+/** What a page drags its sensors, magnets and coils with, for the view
+ *  (`widget.mjs`), as a python session's editor answers it: `begin`,
+ *  `preview`, `commit`, `cancel`, `scene`, `undo`, `redo` -- and `movable`,
+ *  what of the scene shown it can move, alone: a sensor with no path, or
+ *  what python listed (`page_field.movable`, #178). `kernels` are what the
  *  page carries: the glue module's text and the WebAssembly, in base64. */
 export async function pageEditor(model, { glue, wasm }) {
   const url = URL.createObjectURL(
@@ -1474,6 +1498,12 @@ export async function pageEditor(model, { glue, wasm }) {
       if (payload[name]?.[key])
         out[name] = { ...payload[name], [key]: carry(payload[name][key]) };
     }
+    out.ranges = widened(
+      payload.ranges,
+      ["meshes", "scatters", "pixels"].flatMap((name) =>
+        (out[name] ?? []).filter((i) => i?.object_id === key),
+      ),
+    );
     if (payload.orientations?.[key]) {
       out.orientations = {
         ...payload.orientations,
@@ -1595,6 +1625,12 @@ export async function pageEditor(model, { glue, wasm }) {
         );
       });
     }
+    out.ranges = widened(
+      payload.ranges,
+      ["meshes", "scatters"].flatMap((name) =>
+        (out[name] ?? []).filter((i) => ids.has(i?.object_id)),
+      ),
+    );
     for (const name of ["anchors", "centroids"]) {
       if (!payload[name]) continue;
       out[name] = { ...payload[name] };

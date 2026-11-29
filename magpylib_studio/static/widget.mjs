@@ -2629,9 +2629,9 @@ function render({ model, el }) {
     (model.get("tree") || []).length > 0;
   let handles = "translate"; // what the user asked the handles to do
   // A saved page that draws a dragged sensor's lines itself (#176,
-  // `pagefield.mjs`): handles for those sensors alone, to move and turn,
-  // and everything else read only -- no inspector, panels or pencil, which
-  // need a python behind them.
+  // `pagefield.mjs`): handles for those sensors, and the magnets and coils
+  // it may move (#178), to move and turn, and everything else read only --
+  // no inspector, panels or pencil, which need a python behind them.
   const pageMoves = model.pageEditor;
   // the page's pencil, pressed: its sensors' handles come out
   let pageEditing = false;
