@@ -4993,15 +4993,16 @@ class MagpylibStudioSession:
         if not sensors:
             return None, None
         sources = fieldlines.sources_of(self.scene)
-        keys = {}
-        for source in sources:
-            chain, at = [], source
-            while at is not None:
-                key = key_of.get(id(at))
-                if key is not None and key not in chain:
-                    chain.append(key)
-                at = getattr(at, "parent", None)
-            keys[id(source)] = chain
+        # the ids each source is drawn under, its own first, then out: a
+        # sealed body's parts share the body's
+        keys = {
+            id(source): list(
+                dict.fromkeys(
+                    key_of[id(at)] for at in _and_parents(source) if id(at) in key_of
+                )
+            )
+            for source in sources
+        }
         solved = _solved_part(sources)
         field, why = fieldlines.page_field_why(
             sources,

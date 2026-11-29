@@ -3281,8 +3281,9 @@ polarization follows from where everything stands, and no page can solve again.
   it in `page_field.movable`: no path on it or inside it, no sensor inside it,
   every source under it computed by the page.
 - **A scene with a solved part moves its sensors only**: a face-charge sheet, a
-  body a solve by cells set, or a source that takes a susceptibility. The export
-  says why its magnets stay where they are.
+  body a solve by cells set, or a source that takes a susceptibility. The view's
+  export button says why its magnets stay where they are, as it says why a
+  page's sensors cannot move; `write_html` says neither.
 - **A pattern moves whole or not at all**: a group holding its source and every
   copy carries it, as the view carries such a group; the source or a copy alone
   stays, only a rebuild placing the rest.

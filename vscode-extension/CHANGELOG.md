@@ -13,7 +13,7 @@ Python package it runs on. Open an entry for its details.
 On an editable saved page, magnets, coils and groups of them now move and turn
 as its sensors do, and every sensor's field lines, map and pixels are drawn
 again in the page. A scene with a solved part keeps its sources where they were
-saved, and the export says why
+saved, and the view's export button says why
 ([0061](../docs/decisions.md#0061-a-page-moves-magnets-where-nothing-is-solved)).
 
 </details>
