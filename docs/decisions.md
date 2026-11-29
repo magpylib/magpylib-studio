@@ -3262,3 +3262,39 @@ one field could not say it, which that release refuses.
   the only way back in is editing the JSON.
 - **Keeping the corner's arrow until studio requires material-response 0.15**:
   it drew what that package had warned about since 0.9.
+
+## 0061. A page moves magnets where nothing is solved
+
+**Status:** accepted 2026-11-29, building #178 (Alex: "lets go then with 178").
+
+### Context
+
+A saved page drags its sensors and draws their field lines again with
+material-response's compiled kernels (#176, #177), and moving a magnet or a coil
+there costs about the same. What a page computes is the field of sources whose
+polarization and current are fixed: a solved sheet's charge or a solved body's
+polarization follows from where everything stands, and no page can solve again.
+
+### Decision
+
+- **A page moves a magnet, a coil or a group of them** where the session lists
+  it in `page_field.movable`: no path on it or inside it, no sensor inside it,
+  every source under it computed by the page.
+- **A scene with a solved part moves its sensors only**: a face-charge sheet, a
+  body a solve by cells set, or a source that takes a susceptibility. The view's
+  export button says why its magnets stay where they are, as it says why a
+  page's sensors cannot move; `write_html` says neither.
+- **A pattern moves whole or not at all**: a group holding its source and every
+  copy carries it, as the view carries such a group; the source or a copy alone
+  stays, only a rebuild placing the rest.
+- **A sensor whose pixels show the field the page does not draw again** -- one
+  on a path, say -- keeps every magnet where it is: its readings would stay as
+  saved beside a magnet moved.
+
+### Rejected
+
+- **Moving a solved scene's magnets with the solution as saved**: the lines
+  would look right and be wrong.
+- **The edit bar's dimension and polarization on a page**: the kernels take
+  both, but every change of the page's makes the JavaScript copy of the grid
+  rules larger; left for later.

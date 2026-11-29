@@ -917,6 +917,123 @@ async function pageArrows(port, base, expected) {
   });
 }
 
+/** A saved page moves a magnet beside a probe, nothing solved, and draws
+ *  the probe's lines again (#178): the magnet's handles come out with the
+ *  pencil, and each release's lines are the live view's for the same move,
+ *  to the 16 bits they are sent in. Not checked without the kernels. */
+async function pageSources(port, base, expected) {
+  await check(
+    "a saved page moves a magnet and draws the lines again",
+    async () => {
+      if (!expected) {
+        console.log(
+          "      (no compiled kernels to write the page with: not checked)",
+        );
+        return null;
+      }
+      const tab = await openTab(port);
+      try {
+        await tab.navigate(`${base}/out/page-sources.html`);
+        const ready = await tab.until(
+          `return window.scene3d?.byObjectId.size && window.magpyPageEditor`,
+          30_000,
+        );
+        if (!ready)
+          return thrown(tab) || "the page never drew, or has no editor";
+        const held = await tab.evaluate(`
+        const view = ${VIEW};
+        window.fire = (type, detail) => view.dispatchEvent(new CustomEvent(type, { detail }));
+        window.pause = (ms = 60) => new Promise((done) => setTimeout(done, ms));
+        fire("objectpick", { objectId: "magnet", adding: false });
+        await pause();
+        ${tool("Edit")}.click();
+        await pause();
+        let root = window.scene3d.byObjectId.get("magnet");
+        while (root.parent) root = root.parent;
+        const helper = root.children.find((c) => c.isTransformControlsRoot);
+        const on = helper?.controls.object;
+        const rows = [...document.querySelectorAll(".magpy-legend-row.movable .magpy-legend-label")].map((l) => l.textContent).sort();
+        return { on: on ? on.userData.objectId + ":" + helper.controls.mode : null, rows };`);
+        if (held.on !== "magnet:translate")
+          return `handles on ${held.on}, not the magnet`;
+        if (JSON.stringify(held.rows) !== JSON.stringify(["magnet", "probe"]))
+          return `the legend's pencils on ${JSON.stringify(held.rows)}`;
+        const decode = (item) => {
+          const raw = Buffer.from(item.values, "base64");
+          const out = new Float64Array(raw.length / 2);
+          for (let i = 0; i < out.length; i++)
+            out[i] = raw.readInt16LE(2 * i) * item.scale;
+          return out;
+        };
+        const far = (a, b) => Math.max(...a.map((v, k) => Math.abs(v - b[k])));
+        let at = [0, 0, 0];
+        for (const { edit, lines: want } of expected.drags) {
+          const mode = edit.position ? "translate" : "rotate";
+          const said = await tab.evaluate(`
+          const edit = ${JSON.stringify(edit)};
+          const from = ${JSON.stringify(at)};
+          const node = window.scene3d.byObjectId.get("magnet");
+          const start = node.position.toArray();
+          fire("dragstart", { objectIds: ["magnet"], mode: "${mode}", redrawn: false });
+          const steps = 30;
+          let last = null;
+          for (let i = 1; i <= steps; i++) {
+            const step = {};
+            if (edit.position) {
+              step.position = from.map((v, k) => v + ((edit.position[k] - v) * i) / steps);
+              node.position.set(...start.map((v, k) => v + step.position[k] - from[k]));
+            } else {
+              step.orientation = edit.orientation.map((v) => (v * i) / steps);
+              const degrees = Math.hypot(...step.orientation);
+              const half = (degrees * Math.PI) / 360;
+              const s = Math.sin(half) / degrees;
+              node.quaternion.set(...step.orientation.map((v) => v * s), Math.cos(half));
+            }
+            node.updateMatrixWorld(true);
+            last = step;
+            fire("objecttransform", { preview: true, edits: [{ objectId: "magnet", ...step }] });
+            await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 5)));
+          }
+          await pause(200);
+          fire("objecttransform", { preview: false, edits: [{ objectId: "magnet", ...last }] });
+          await pause(300);
+          return {
+            took: window.magpyPageEditor.took.slice(0, steps),
+            lines: window.magpyPageEditor.lines("probe"),
+          };`);
+          if (edit.position) at = edit.position;
+          const took = [...said.took].sort((a, b) => a - b);
+          console.log(
+            `      ${mode}: ${took.length} previews, median ${took[Math.floor(took.length / 2)]?.toFixed(1)} ms, ` +
+              `longest ${took.at(-1)?.toFixed(1)} ms`,
+          );
+          const got = said.lines;
+          if (JSON.stringify(got.shape) !== JSON.stringify(want.shape))
+            return `${mode}: a grid of ${got.shape}, python's ${want.shape}`;
+          if (
+            far(got.origin, want.origin) > 1e-12 ||
+            far(got.axes, want.axes) > 1e-12 ||
+            Math.abs(got.step - want.step) > 1e-15
+          )
+            return `${mode}: the grid at ${got.origin} by ${got.step}, python's at ${want.origin} by ${want.step}`;
+          const [page, live] = [decode(got), decode(want)];
+          let worst = 0;
+          for (let i = 0; i < page.length; i++)
+            worst = Math.max(worst, Math.abs(page[i] - live[i]));
+          const quantum = Math.max(got.scale, want.scale);
+          if (worst > 2 * quantum)
+            return `${mode}: the field off python's by ${(worst / quantum).toFixed(1)} of its 16-bit steps`;
+          if (got.inside !== want.inside)
+            return `${mode}: inside the magnet at other points than python's`;
+        }
+        return thrown(tab);
+      } finally {
+        await tab.close();
+      }
+    },
+  );
+}
+
 /** A sensor whose pixels are hidden is its field lines, and a click on one
  *  picks it -- but not where a magnet is behind the line: the magnet takes
  *  that click, as it would from a faded object. */
@@ -5919,6 +6036,7 @@ try {
   await savedRunVariants(browser.port, base);
   await pageDrag(browser.port, base, expected.page_drag);
   await pageArrows(browser.port, base, expected.page_drag?.arrows);
+  await pageSources(browser.port, base, expected.page_drag?.sources);
   await staleFrame(browser.port, base);
   await stepTrait(browser.port, base);
   await silent(browser.port, base);

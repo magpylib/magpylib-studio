@@ -508,7 +508,7 @@ function render({ model, el }) {
       pageEditing = !pageEditing;
       notify(
         pageEditing
-          ? "Editing — pick a sensor: W moves, E turns; Q puts the handles away"
+          ? `Editing — pick ${pagePicks()}: W moves, E turns; Q puts the handles away`
           : "Handles away — the moves stay; the pencil brings them back",
       );
       dressEditing();
@@ -1100,8 +1100,8 @@ function render({ model, el }) {
     chooseText.textContent = `Save ${said.join(", ")}`;
     editableBox.checked = choosing.editable;
     editableChip.title = choosing.editable
-      ? "Sensors can be dragged in the page, their field lines drawn again -- click for a page that only shows"
-      : "The page only shows -- click to let its sensors be dragged";
+      ? "Sensors, and magnets and coils where nothing is solved, can be dragged in the page, their field lines drawn again -- click for a page that only shows"
+      : "The page only shows -- click to let its sensors, magnets and coils be dragged";
     for (const chip of variantsEl.querySelectorAll(".magpy-vars-chip")) {
       chip.classList.toggle("magpy-left-out", out.has(chip.textContent));
       chip.title = out.has(chip.textContent)
@@ -1340,7 +1340,8 @@ function render({ model, el }) {
     onMeasure: (a, b) => (editable() ? call("get_gap", { a, b }) : null),
     canEdit: () => editable(),
     // what the view can move, a pencil on its row (#176): a page's sensors
-    // it draws the lines of, or, where python edits, every object it poses
+    // it draws the lines of and the magnets and coils it may move (#178),
+    // or, where python edits, every object it poses
     movable: (id) => {
       const payload = model.get("payload");
       if (pageMoves) return pageMoves.movable([id], payload);
@@ -1789,7 +1790,7 @@ function render({ model, el }) {
       if (!pageEditing) {
         pageEditing = true;
         notify(
-          "Editing — pick a sensor: W moves, E turns; Q puts the handles away",
+          `Editing — pick ${pagePicks()}: W moves, E turns; Q puts the handles away`,
         );
         dressEditing();
       } else {
@@ -2629,9 +2630,9 @@ function render({ model, el }) {
     (model.get("tree") || []).length > 0;
   let handles = "translate"; // what the user asked the handles to do
   // A saved page that draws a dragged sensor's lines itself (#176,
-  // `pagefield.mjs`): handles for those sensors alone, to move and turn,
-  // and everything else read only -- no inspector, panels or pencil, which
-  // need a python behind them.
+  // `pagefield.mjs`): handles for those sensors, and the magnets and coils
+  // it may move (#178), to move and turn, and everything else read only --
+  // no inspector, panels or pencil, which need a python behind them.
   const pageMoves = model.pageEditor;
   // the page's pencil, pressed: its sensors' handles come out
   let pageEditing = false;
@@ -2747,7 +2748,8 @@ function render({ model, el }) {
     editBar.hidden = !editing();
     grid.relabel(); // the scene's tag wears the pencil, or not
     resetButton.hidden = !editsBy().reset;
-    // a page moves and turns sensors, no more: no resize, no aim (#176)
+    // a page moves and turns sensors, magnets and coils, no more: no
+    // resize, no aim (#176, #178)
     const onPage = !editable() && Boolean(pageMoves);
     modeButtons.scale.hidden = modeButtons.polarization.hidden = onPage;
     // The panels go with the handles, on the column that goes with them.
@@ -2865,6 +2867,14 @@ function render({ model, el }) {
     legend.sync(stateOf()); // its pencils: what editing acts on, or not
   }
 
+  /** What a saved page's handles take: its sensors, and its magnets and
+   *  coils where python listed any (#178) -- `all` for every one. */
+  function pagePicks(all = false) {
+    const sources = model.get("payload")?.page_field?.movable?.length;
+    if (all) return sources ? "sensors, magnets and coils" : "sensors";
+    return sources ? "a sensor, a magnet or a coil" : "a sensor";
+  }
+
   /** Why a saved page that draws field lines cannot move its sensors --
    *  saved to only show, sources it does not compute, kernels that did not
    *  load -- or null: its pencil then shows greyed, and says so (#176). */
@@ -2895,7 +2905,7 @@ function render({ model, el }) {
       editButton,
       blocked ??
         (state === "page"
-          ? "Edit — move and turn the sensors; their field lines are computed in this page (WebAssembly). Again to put the handles away"
+          ? `Edit — move and turn the ${pagePicks(true)}; their field lines are computed in this page (WebAssembly). Again to put the handles away`
           : EDIT_TITLE),
     );
   }
@@ -3642,12 +3652,17 @@ function render({ model, el }) {
   draw();
 
   /** Hand the browser the file python wrote, as a download. */
-  function download({ html, filename, note }) {
+  function download({ html, filename, note, fixed }) {
     const href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     save(href, filename);
-    // why its field lines cannot follow a sensor dragged in it (#176)
+    // why its field lines cannot follow a sensor dragged in it (#176), or
+    // a magnet or a coil (#178)
     if (note)
       notify(`Saved ${filename}: its sensors cannot be dragged, ${note}`);
+    else if (fixed)
+      notify(
+        `Saved ${filename}: its magnets and coils stay where they are, ${fixed}`,
+      );
     setTimeout(() => URL.revokeObjectURL(href), 60_000);
   }
 

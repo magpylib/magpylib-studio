@@ -16,11 +16,13 @@ import {
   inPlaneOf,
   insideAt,
   mapLevels,
+  moveOf,
   pageEditor,
   pointsOf,
   prepared,
   regionInWorld,
   regionOf,
+  reposed,
   rimmed,
   seedsAt,
   slide,
@@ -37,6 +39,92 @@ if (kernels.api_version() !== KERNELS_API) {
   );
 }
 const asked = JSON.parse(readFileSync(casesPath, "utf8"));
+if (asked.moved) {
+  // a magnet or a coil dragged on a page, through its editor as the view
+  // drives it, and let go: the scene it draws then (#178)
+  const { payload, edit, frames } = asked.moved;
+  URL.createObjectURL = () => pathToFileURL(`${folder}/mmr_kernels.js`).href;
+  const values = { payload };
+  const model = {
+    get: (k) => values[k],
+    set: (k, v) => (values[k] = v),
+    on() {},
+  };
+  const editor = await pageEditor(model, {
+    glue: "",
+    wasm: readFileSync(`${folder}/mmr_kernels_bg.wasm`).toString("base64"),
+  });
+  const movable = editor.movable([edit.objectId], payload);
+  await editor.begin();
+  const previews = [];
+  let last = null;
+  for (let f = 1; f <= frames; f++) {
+    const at = (a, b) => a.map((v, k) => v + ((b[k] - v) * f) / frames);
+    const step = { objectId: edit.objectId };
+    if (edit.position)
+      step.position = at(payload.anchors[edit.objectId], edit.position);
+    if (edit.orientation) step.orientation = edit.orientation;
+    const { ok, scene } = await editor.preview([step]);
+    previews.push({ ok, partial: scene?.partial, took: editor.took[0] });
+    last = { step, scene };
+  }
+  // the last frame's lines against the whole field, unsplit, on their grid:
+  // what stands still kept from the first frame and what moves added
+  const whole = prepared(
+    kernels,
+    payload.page_field.movable.includes(edit.objectId)
+      ? reposed(payload.page_field, moveOf(payload, last.step))
+      : payload.page_field,
+  );
+  const midDrag = (last.scene?.fieldlines ?? []).map((item) => {
+    const sensor = last.scene.page_field.sensors[item.object_id];
+    const axes = [0, 3, 6].map((k) => item.axes.slice(k, k + 3));
+    const grid = {
+      origin: item.origin,
+      axes,
+      step: item.step,
+      shape: item.shape,
+    };
+    const world = fieldAt(
+      whole,
+      pointsOf(grid),
+      sensor.kind,
+      payload.page_field.rules.tolerance.drag,
+    );
+    const raw = Buffer.from(item.values, "base64");
+    let worst = 0;
+    for (let i = 0; i < world.length; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        const along =
+          axes[k][0] * world[i] +
+          axes[k][1] * world[i + 1] +
+          axes[k][2] * world[i + 2];
+        worst = Math.max(
+          worst,
+          Math.abs(raw.readInt16LE(2 * (i + k)) * item.scale - along),
+        );
+      }
+    }
+    return { key: item.object_id, worst, quantum: item.scale };
+  });
+  const committed = await editor.commit([edit]);
+  const after = values.payload;
+  writeFileSync(
+    answersPath,
+    JSON.stringify({
+      movable,
+      previews,
+      midDrag,
+      committed,
+      fieldlines: after.fieldlines,
+      pixels: after.pixels ?? [],
+      anchors: after.anchors,
+      orientations: after.orientations,
+      ranges: after.ranges,
+    }),
+  );
+  process.exit(0);
+}
 if (asked.switched) {
   // a page saved with a sensor's map off, its eye clicked: the map the
   // page's editor draws for it with its own kernels

@@ -9,6 +9,7 @@ is 1, as CI sets it: there they fail."""
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -461,3 +462,171 @@ def test_a_page_saved_without_its_map_draws_it_as_python(tmp_path):
     # and a nudge after it keeps the region as deep as python laid it
     assert saved["region"]["size"][2] > 0
     np.testing.assert_allclose(got["depth"], saved["region"]["size"][2], rtol=1e-9)
+
+
+def _decoded(item):
+    """An item's field along its grid's axes and its inside, as numbers."""
+    raw = np.frombuffer(base64.b64decode(item["values"]), dtype="<i2")
+    along = raw.astype(float).reshape(-1, 3) * item["scale"]
+    bits = np.frombuffer(base64.b64decode(item["inside"]), dtype=np.uint8)
+    inside = np.unpackbits(bits, bitorder="little")[: len(along)].astype(bool)
+    return along, inside
+
+
+def _a_tetrahedron_beside_a_sensor():
+    sensor = magpy.Sensor(
+        pixel=np.mgrid[-2:3, -2:3, 0:1].reshape(3, -1).T * 0.002,
+        position=(0, 0, 0.012),
+    )
+    sensor.style.pixel.field.source = "B"
+    magnet = magpy.magnet.Tetrahedron(
+        polarization=(0.2, -0.4, 0.9),
+        vertices=((0, 0, 0), (0.01, 0, 0), (0, 0.01, 0), (0, 0, 0.01)),
+    )
+    return [magnet, sensor]
+
+
+@pytest.mark.parametrize(
+    ("scene", "key", "shift", "turn"),
+    [
+        ("tolerance", "magnet", (0.003, -0.002, 0.001), (0, 0, 25)),
+        ("helmholtz", "upper_coil", (0.004, 0.0, -0.003), None),
+        ("versions", "inlay1", (0.0, 0.002, 0.001), (15, 0, 0)),
+        (_a_tetrahedron_beside_a_sensor, None, (0.002, 0.001, -0.002), (0, 20, 10)),
+        # and a sensor, as #176 drags it, through the same editor
+        ("tolerance", "probe", (0.002, 0.001, 0.0), (0, 0, 20)),
+    ],
+)
+def test_a_page_moves_a_magnet_or_a_coil_and_draws_as_python(
+    scene, key, shift, turn, tmp_path, monkeypatch
+):
+    """#178: a magnet, a coil or a group of them dragged on a page and let
+    go, its frames drawn on the way: the lines of every sensor at rest on
+    the grid python lays once the source has moved, the same field, inside
+    and seeds -- and its pixels and its pose."""
+    from magpylib_studio.examples import EXAMPLES
+    from magpylib_studio.widget import SceneWidget, _page_field
+
+    monkeypatch.setattr(fieldlines, "MATRIX_MEMORY", 0)
+    objects = scene() if callable(scene) else EXAMPLES[scene].scene.build()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        view = SceneWidget(objects, field_lines=True)
+    session = view._session
+    if key is None:
+        (key,) = [
+            k for k, o in session._objs.items() if not isinstance(o, magpy.Sensor)
+        ]
+    payload = {**session.get_scene(), "page_field": _page_field(session)}
+    field = payload["page_field"]
+    assert key in field["movable"] or key in field["sensors"]
+    edit = {
+        "objectId": key,
+        "position": (np.add(payload["anchors"][key], shift)).tolist(),
+    }
+    if turn is not None:
+        was = Rotation.from_rotvec(payload["orientations"][key], degrees=True)
+        turned = Rotation.from_rotvec(turn, degrees=True) * was
+        edit["orientation"] = turned.as_rotvec(degrees=True).tolist()
+    got = _in_node(tmp_path, {"moved": {"payload": payload, "edit": edit, "frames": 3}})
+    assert got["movable"] is True
+    assert got["committed"]["ok"] is True
+    assert all(p["ok"] for p in got["previews"])
+    sensors = set(field["sensors"])
+    # a source's drag draws every sensor again, a sensor's itself
+    redrawn = {key} if key in sensors else {key, *sensors}
+    assert all(redrawn <= set(p["partial"]) for p in got["previews"])
+    # mid-drag, the field split into what stands still and what moves is the
+    # whole field, to the 16 bits it is sent in
+    assert got["midDrag"]
+    for each in got["midDrag"]:
+        assert each["worst"] <= 1.01 * each["quantum"], each
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert session.apply_edits([edit])["ok"]
+        python = session.get_scene()
+    page = {i["object_id"]: i for i in got["fieldlines"]}
+    for want in python["fieldlines"]:
+        name = want["object_id"]
+        if name not in sensors:
+            continue
+        have = page[name]
+        assert have["shape"] == want["shape"], name
+        np.testing.assert_allclose(have["origin"], want["origin"], atol=1e-12)
+        np.testing.assert_allclose(have["axes"], want["axes"], atol=1e-12)
+        np.testing.assert_allclose(have["step"], want["step"], rtol=1e-12)
+        np.testing.assert_allclose(have["seeds"], want["seeds"], atol=1e-9)
+        along, inside = _decoded(have)
+        expected, within = _decoded(want)
+        np.testing.assert_array_equal(inside, within, err_msg=name)
+        # each to 16 bits of its own peak, and the sheet kernel's tolerance
+        quantum = have["scale"] + want["scale"]
+        np.testing.assert_allclose(along, expected, atol=2 * quantum, err_msg=name)
+    for want in python.get("pixels", []):
+        if want["object_id"] in sensors and want.get("vectors"):
+            (have,) = [p for p in got["pixels"] if p["object_id"] == want["object_id"]]
+            np.testing.assert_allclose(have["vectors"], want["vectors"], atol=1e-6)
+    # the box framing the scene holds what moved
+    for k, (low, high) in enumerate(got["ranges"]):
+        assert low <= got["anchors"][key][k] <= high
+    for name in [key, *python["collections"].get(key, [])]:
+        np.testing.assert_allclose(
+            got["anchors"][name], python["anchors"][name], atol=1e-12
+        )
+        np.testing.assert_allclose(
+            got["orientations"][name], python["orientations"][name], atol=1e-9
+        )
+
+
+def test_a_solved_scene_moves_its_sensors_only():
+    """#178: a magnet beside a solved plate stays where it is on a page --
+    its move would change the solution -- and the sensor still moves."""
+    from magpylib_studio.examples import EXAMPLES
+    from magpylib_studio.widget import SceneWidget, _page_field
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        view = SceneWidget(EXAMPLES["slide"].scene.build(), field_lines=True)
+    field = _page_field(view._session)
+    assert field["movable"] == []
+    assert field["fixed"]  # and the export says why
+    assert field["sensors"]
+
+
+def test_a_page_moves_a_pattern_whole_only():
+    """#178: a pattern's part moved alone -- its source, a copy, a magnet
+    inside one -- would leave the rest where it was, which only a rebuild
+    places: the group holding all of it moves, they stay."""
+    from magpylib_studio import duplicate_along, scene
+    from magpylib_studio.widget import SceneWidget, _page_field
+
+    @scene
+    def patterned():
+        everything = magpy.Collection(style_label="everything")
+        group = magpy.Collection(style_label="group")
+        everything.add(group)
+        group.add(
+            magpy.magnet.Cuboid(
+                dimension=(0.005,) * 3, polarization=(0, 0, 1), style_label="a"
+            ),
+            magpy.magnet.Cuboid(
+                dimension=(0.005,) * 3,
+                polarization=(0, 0, 1),
+                position=(0, 0.008, 0),
+                style_label="b",
+            ),
+        )
+        probe = magpy.Sensor(
+            pixel=[(x, 0, 0) for x in (-0.01, 0, 0.01)],
+            position=(0, 0, 0.015),
+            style_label="probe",
+        )
+        probe.style.pixel.field.source = "B"
+        duplicate_along(group, 3, (0.015, 0, 0))
+        return everything, probe
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        view = SceneWidget(patterned.build(), field_lines=True)
+    assert _page_field(view._session)["movable"] == ["everything"]

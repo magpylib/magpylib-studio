@@ -5,6 +5,19 @@ Python package it runs on. Open an entry for its details.
 
 ## [Unreleased]
 
+### Added
+
+<details>
+<summary>A magnet or a coil moved on a saved page has the field lines drawn again</summary>
+
+On an editable saved page, magnets, coils and groups of them now move and turn
+as its sensors do, and every sensor's field lines, map and pixels are drawn
+again in the page. A scene with a solved part keeps its sources where they were
+saved, and the view's export button says why
+([#186](https://github.com/magpylib/magpylib-studio/pull/186)).
+
+</details>
+
 ## [0.18.1]
 
 ### Fixed

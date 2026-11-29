@@ -1,6 +1,6 @@
 /**
- * A sensor dragged on a saved page, its field lines drawn again by the page
- * itself (#176): no python behind it, material-response's compiled kernels
+ * A sensor dragged on a saved page, or a magnet or a coil (#178), its field
+ * lines drawn again by the page itself (#176): no python behind it, material-response's compiled kernels
  * instead -- a magnet's B, a solved sheet's H -- loaded from the page.
  *
  * What python sends a view, the page works out here, by the same rules
@@ -290,14 +290,17 @@ export function keepsTo(along, within, across) {
  *  drag's next payload, or a variant's -- is taken from `built`, a
  *  WeakMap from sheet to `ChargeSheet`, where given. */
 export function prepared(kernels, field, built = null) {
+  // a sheet moved on the page (`reposed`) is the one it was moved from, in
+  // its own frame: its ChargeSheet is that one's
   const make = (s) => {
-    let sheet = built?.get(s);
+    const own = s.from ?? s;
+    let sheet = built?.get(own);
     if (!sheet) {
       sheet = new kernels.ChargeSheet(
         float64s(s.triangles),
         float64s(s.charge_densities),
       );
-      built?.set(s, sheet);
+      built?.set(own, sheet);
     }
     return sheet;
   };
@@ -344,6 +347,80 @@ export function prepared(kernels, field, built = null) {
   };
 }
 
+// --- a magnet or a coil moved (#178) -----------------------------------------
+
+/** The lists of sources a `page_field` holds. */
+const SOURCE_LISTS = [
+  "cuboids",
+  "cylinders",
+  "sheets",
+  "wires",
+  "rings",
+  "balls",
+  "dipoles",
+  "meshes",
+];
+
+/** `field` with only the sources `keep` keeps. */
+function picked(field, keep) {
+  const out = { ...field };
+  for (const name of SOURCE_LISTS) out[name] = (field[name] ?? []).filter(keep);
+  return out;
+}
+
+/** Whether `source` moves with the object `key`: drawn under it, or held in
+ *  it (`keys`, its own id first, then the groups holding it). */
+const movesWith = (key) => (source) => Boolean(source.keys?.includes(key));
+
+/** The rigid move an `edit` of object `key` makes, against its pose in
+ *  `payload` -- `anchors` and `orientations`, as the view computed the edit
+ *  from them (`scene3d.mjs`): `turned`, the turn it adds, and `place`, where
+ *  it puts a point. */
+export function moveOf(payload, edit) {
+  const key = edit.objectId;
+  const anchor = payload.anchors?.[key] ?? [0, 0, 0];
+  const was = quaternionOf(payload.orientations?.[key] ?? [0, 0, 0]);
+  const to = edit.position ?? anchor;
+  const turned = edit.orientation
+    ? product(quaternionOf(edit.orientation), [
+        -was[0],
+        -was[1],
+        -was[2],
+        was[3],
+      ])
+    : [0, 0, 0, 1];
+  const place = (p) => {
+    const v = turn(turned, [
+      p[0] - anchor[0],
+      p[1] - anchor[1],
+      p[2] - anchor[2],
+    ]);
+    return [v[0] + to[0], v[1] + to[1], v[2] + to[2]];
+  };
+  return { key, turned, place };
+}
+
+/** `field` with the sources moving with `move.key` moved by it, each kept
+ *  in its own frame: a sheet's `from` is the one it was moved from, out of
+ *  sight of a copy or JSON. */
+export function reposed(field, move) {
+  const moves = movesWith(move.key);
+  const out = { ...field };
+  for (const name of SOURCE_LISTS) {
+    out[name] = (field[name] ?? []).map((s) => {
+      if (!moves(s)) return s;
+      const moved = {
+        ...s,
+        position: move.place(s.position),
+        orientation: product(move.turned, s.orientation),
+      };
+      Object.defineProperty(moved, "from", { value: s.from ?? s });
+      return moved;
+    });
+  }
+  return out;
+}
+
 /** `points` (flat, the world's) in `source`'s own frame. */
 function intoFrame(source, points) {
   const out = new Float64Array(points.length);
@@ -378,6 +455,13 @@ function addTurned(source, local, sum, scale) {
  *  straight segments, the rings', the dipoles', the sheets' H times mu0
  *  for B. */
 export function fieldAt(ready, points, kind, tolerance) {
+  if (ready.split) {
+    // a source dragged: what stands still, and what moves (`splitSources`)
+    const sum = fieldAt(ready.split.still, points, kind, tolerance);
+    const more = fieldAt(ready.split.moving, points, kind, tolerance);
+    for (let i = 0; i < sum.length; i++) sum[i] += more[i];
+    return sum;
+  }
   const { kernels, field } = ready;
   const sum = new Float64Array(points.length);
   for (const c of field.cuboids) {
@@ -469,6 +553,12 @@ export function fieldAt(ready, points, kind, tolerance) {
  *  -- a cuboid as `_inside_cuboids` tests it, the sheets as one closed body
  *  by the crossings of a ray, magpylib's `_mask_inside_trimesh`. */
 export function insideAt(ready, points) {
+  if (ready.split) {
+    const within = insideAt(ready.split.still, points);
+    const more = insideAt(ready.split.moving, points);
+    for (let i = 0; i < within.length; i++) within[i] |= more[i];
+    return within;
+  }
   const n = points.length / 3;
   const within = new Uint8Array(n);
   const surface = ready.field.rules.surface;
@@ -973,6 +1063,62 @@ function pixelsAt(item, sensor, pose, carry, turned, sources, tolerance) {
   return moved;
 }
 
+/** A drawn item `i` carried rigidly by `carry`, a point to where it goes:
+ *  its coordinates in the world -- the trace, a current's flow lines, a
+ *  dipole's arrow -- a null among them a pen lift, kept, and its glyph's
+ *  anchor. Normals the view works out from the trace. */
+function carried(i, carry) {
+  const moved = { ...i };
+  for (const name of ["position", "streams", "origins"]) {
+    const run = i[name];
+    if (
+      !Array.isArray(run) ||
+      run.length % 3 !== 0 ||
+      !run.some((c) => typeof c === "number")
+    )
+      continue;
+    const p = new Array(run.length);
+    for (let n = 0; n < p.length; n += 3) {
+      const at = [run[n], run[n + 1], run[n + 2]];
+      if (at.some((c) => typeof c !== "number")) {
+        p[n] = p[n + 1] = p[n + 2] = null;
+        continue;
+      }
+      const v = carry(at);
+      p[n] = v[0];
+      p[n + 1] = v[1];
+      p[n + 2] = v[2];
+    }
+    moved[name] = p;
+  }
+  if (i.glyph?.anchor)
+    moved.glyph = { ...i.glyph, anchor: carry(i.glyph.anchor) };
+  return moved;
+}
+
+/** `ranges`, the scene's box as magpylib framed it ([[low, high]] an axis),
+ *  grown to hold `items` where a drag carried them: the box and the view
+ *  cube frame what moved, as the live view's do. Grown only -- magpylib's
+ *  own would shrink too where something left an edge. */
+function widened(ranges, items) {
+  if (!Array.isArray(ranges) || ranges.length !== 3) return ranges;
+  const out = ranges.map((r) => [...r]);
+  for (const i of items) {
+    for (const name of ["position", "streams", "origins"]) {
+      const run = i?.[name];
+      if (!Array.isArray(run) || run.length % 3 !== 0) continue;
+      for (let n = 0; n < run.length; n++) {
+        const v = run[n];
+        if (typeof v !== "number" || !Number.isFinite(v)) continue;
+        const k = n % 3;
+        if (v < out[k][0]) out[k][0] = v;
+        if (v > out[k][1]) out[k][1] = v;
+      }
+    }
+  }
+  return out;
+}
+
 // --- the editor --------------------------------------------------------------
 
 /** The version of material-response's kernel API this page is written
@@ -980,10 +1126,11 @@ function pixelsAt(item, sensor, pose, carry, turned, sources, tolerance) {
  *  used, and the page's lines stay as they were saved. */
 export const KERNELS_API = 1;
 
-/** What a page drags its sensors with, for the view (`widget.mjs`), as a
- *  python session's editor answers it: `begin`, `preview`, `commit`,
- *  `cancel`, `scene`, `undo`, `redo` -- and `movable`, which sensors of the
- *  scene shown it can move, alone and with no path. `kernels` are what the
+/** What a page drags its sensors, magnets and coils with, for the view
+ *  (`widget.mjs`), as a python session's editor answers it: `begin`,
+ *  `preview`, `commit`, `cancel`, `scene`, `undo`, `redo` -- and `movable`,
+ *  what of the scene shown it can move, alone: a sensor with no path, or
+ *  what python listed (`page_field.movable`, #178). `kernels` are what the
  *  page carries: the glue module's text and the WebAssembly, in base64. */
 export async function pageEditor(model, { glue, wasm }) {
   const url = URL.createObjectURL(
@@ -1064,6 +1211,17 @@ export async function pageEditor(model, { glue, wasm }) {
     return { key: edit.objectId, sensor, pose, field, region };
   }
 
+  /** The one edit of `edits` that moves a magnet, a coil or a group of
+   *  them the page may move (`page_field.movable`), else null: a move or a
+   *  turn alone, no resize, aim or region. */
+  function sourceEdit(payload, edits) {
+    const edit = edits.length === 1 ? edits[0] : null;
+    const movable = payload?.page_field?.movable ?? [];
+    if (!edit || !movable.includes(edit.objectId)) return null;
+    if (edit.shape || edit.polarization || "field_region" in edit) return null;
+    return edit;
+  }
+
   /** The grid, field and inside at rest of sensor `key` in `payload`: the
    *  page's own once it has drawn them, else the payload's item. */
   function restOf(payload, key, sensor) {
@@ -1077,13 +1235,66 @@ export async function pageEditor(model, { glue, wasm }) {
     return kept[key];
   }
 
-  /** The field and inside on `grid`, at `tolerance`. */
+  /** The field and inside on `grid`, at `tolerance`. In a source's drag
+   *  (`splitSources`), what stands still is computed once a grid and kept,
+   *  and only what moves every frame, as `_field_lines` does. */
   function computed(sources, grid, kind, tolerance) {
     const points = pointsOf(grid);
+    const split = sources.split;
+    if (!split) {
+      return {
+        grid,
+        along: alongAxes(grid, fieldAt(sources, points, kind, tolerance)),
+        within: insideAt(sources, points),
+      };
+    }
+    const id = JSON.stringify([grid.origin, grid.axes, grid.step, grid.shape]);
+    const asked = `${id} ${kind} ${tolerance}`;
+    let still = split.cache.get(asked);
+    if (!still) {
+      still = {
+        world: fieldAt(split.still, points, kind, tolerance),
+        within: insideAt(split.still, points),
+      };
+      split.cache.set(asked, still);
+    }
+    const world = fieldAt(split.moving, points, kind, tolerance);
+    for (let i = 0; i < world.length; i++) world[i] += still.world[i];
+    const within = insideAt(split.moving, points);
+    for (let n = 0; n < within.length; n++) within[n] |= still.within[n];
+    return { grid, along: alongAxes(grid, world), within };
+  }
+
+  /** The scene's sources with `move` made, split for a drag into what
+   *  stands still and what moves -- the still part, its centres and the
+   *  field it gives on each grid kept in `held` for the gesture -- or
+   *  whole, `held` null, as at rest. */
+  function splitSources(field, move, held) {
+    const moved = reposed(field, move);
+    if (!held) return { moved, sources: ready(moved) };
+    if (held.key !== move.key) {
+      Object.assign(held, {
+        key: move.key,
+        still: prepared(
+          kernels,
+          picked(field, (s) => !movesWith(move.key)(s)),
+          built,
+        ),
+        // the grids are laid round the sources where they stood, and kept
+        centres: ready(field).centres,
+        cache: new Map(),
+        grids: {},
+      });
+    }
+    const moving = prepared(kernels, picked(moved, movesWith(move.key)), built);
     return {
-      grid,
-      along: alongAxes(grid, fieldAt(sources, points, kind, tolerance)),
-      within: insideAt(sources, points),
+      moved,
+      sources: {
+        field: moved,
+        kernels,
+        centres: held.centres,
+        split: { still: held.still, moving, cache: held.cache },
+      },
     };
   }
 
@@ -1280,35 +1491,19 @@ export async function pageEditor(model, { glue, wasm }) {
         if (name === "pixels") {
           return pixelsAt(i, sensor, pose, carry, turned, sources, tolerance);
         }
-        const moved = { ...i };
-        if (
-          Array.isArray(i.position) &&
-          i.position.length % 3 === 0 &&
-          i.position.some((c) => typeof c === "number")
-        ) {
-          const p = new Array(i.position.length);
-          for (let n = 0; n < p.length; n += 3) {
-            const at = [i.position[n], i.position[n + 1], i.position[n + 2]];
-            if (at.some((c) => typeof c !== "number")) {
-              p[n] = p[n + 1] = p[n + 2] = null; // a pen lift, kept
-              continue;
-            }
-            const v = carry(at);
-            p[n] = v[0];
-            p[n + 1] = v[1];
-            p[n + 2] = v[2];
-          }
-          moved.position = p;
-        }
-        if (i.glyph?.anchor)
-          moved.glyph = { ...i.glyph, anchor: carry(i.glyph.anchor) };
-        return moved;
+        return carried(i, carry);
       });
     }
     for (const name of ["anchors", "centroids"]) {
       if (payload[name]?.[key])
         out[name] = { ...payload[name], [key]: carry(payload[name][key]) };
     }
+    out.ranges = widened(
+      payload.ranges,
+      ["meshes", "scatters", "pixels"].flatMap((name) =>
+        (out[name] ?? []).filter((i) => i?.object_id === key),
+      ),
+    );
     if (payload.orientations?.[key]) {
       out.orientations = {
         ...payload.orientations,
@@ -1326,6 +1521,136 @@ export async function pageEditor(model, { glue, wasm }) {
   const savedItem = (payload, key) =>
     (payload.fieldlines || []).find((i) => i.object_id === key);
 
+  /** Sensor `key`'s lines in `sources`, where it stands in `field`: at a
+   *  drag's coarser grid, laid at its first frame and held in `grids` --
+   *  a flat one the field leaves taken through the box, as python's -- or
+   *  laid again at rest as the session lays them once a source has moved:
+   *  `[item, got]`, `got` the grid's field where it is the rule's. */
+  function linesAmong(saved, key, field, sources, grids) {
+    const sensor = field.sensors[key];
+    const { rules } = field;
+    const pose = { position: sensor.position, orientation: sensor.orientation };
+    const seeds = seedsAt(sensor, pose);
+    const region = sensor.region ?? null;
+    const rest = !grids;
+    const points = rest ? rules.rest_points : rules.drag_points;
+    const tolerance = rest ? rules.tolerance.rest : rules.tolerance.drag;
+    let got, box;
+    const held = grids?.[key];
+    if (!held) {
+      const fresh = freshly(
+        saved,
+        sources,
+        sensor,
+        pose,
+        seeds,
+        region,
+        points,
+        tolerance,
+        rest,
+      );
+      ({ got, box } = fresh ?? {
+        got: laid(sources, sensor, pose, seeds, points, tolerance, true),
+        box: null,
+      });
+      if (grids) grids[key] = { grid: got.grid, box };
+    } else {
+      box = held.box;
+      got = computed(sources, held.grid, sensor.kind, tolerance);
+      if (
+        saved.lines !== false &&
+        isFlat(got.grid) &&
+        !keepsTo(got.along, got.within, rules.across)
+      ) {
+        const deep = box
+          ? gridIn(box, points, false)
+          : gridAround(sources.centres, seeds, points, [IDENTITY, false]);
+        got = computed(sources, deep, sensor.kind, tolerance);
+        held.grid = deep;
+      }
+    }
+    const item = drawnItem(
+      saved,
+      sources,
+      sensor,
+      pose,
+      seeds,
+      got,
+      box,
+      points,
+      tolerance,
+      rest,
+    );
+    return [item, !box && saved.lines !== false ? { ...got, seeds } : null];
+  }
+
+  /** `payload` with object `move.key` moved -- a magnet, a coil, a group
+   *  of them -- to `field`, its sources there: what it draws carried, its
+   *  and its parts' poses said, and every sensor's lines and pixels drawn
+   *  again from `sources`. And the sensors' grids at rest, for `rests`. */
+  function sourcesMovedPayload(payload, move, field, sources, grids) {
+    const ids = new Set([move.key, ...(payload.collections?.[move.key] ?? [])]);
+    const rest = !grids;
+    const tolerance = rest
+      ? field.rules.tolerance.rest
+      : field.rules.tolerance.drag;
+    const kept = {};
+    const out = { ...payload, page_field: field };
+    out.fieldlines = (payload.fieldlines || []).map((saved) => {
+      const key = saved.object_id;
+      if (!field.sensors[key]) return saved;
+      const [item, got] = linesAmong(saved, key, field, sources, grids);
+      if (got) kept[key] = got;
+      return item;
+    });
+    const still = (p) => p;
+    for (const [name, value] of Object.entries(payload)) {
+      if (name === "fieldlines" || !Array.isArray(value)) continue;
+      const touched = (i) =>
+        ids.has(i?.object_id) ||
+        (name === "pixels" && field.sensors[i?.object_id]);
+      if (!value.some(touched)) continue;
+      out[name] = value.map((i) => {
+        if (ids.has(i?.object_id)) return carried(i, move.place);
+        if (name !== "pixels" || !field.sensors[i?.object_id]) return i;
+        const sensor = field.sensors[i.object_id];
+        return pixelsAt(
+          i,
+          sensor,
+          sensor,
+          still,
+          [0, 0, 0, 1],
+          sources,
+          tolerance,
+        );
+      });
+    }
+    out.ranges = widened(
+      payload.ranges,
+      ["meshes", "scatters"].flatMap((name) =>
+        (out[name] ?? []).filter((i) => ids.has(i?.object_id)),
+      ),
+    );
+    for (const name of ["anchors", "centroids"]) {
+      if (!payload[name]) continue;
+      out[name] = { ...payload[name] };
+      for (const id of ids) {
+        if (payload[name][id]) out[name][id] = move.place(payload[name][id]);
+      }
+    }
+    if (payload.orientations) {
+      out.orientations = { ...payload.orientations };
+      for (const id of ids) {
+        const r = payload.orientations[id];
+        if (r)
+          out.orientations[id] = rotvecOf(
+            product(move.turned, quaternionOf(r)),
+          );
+      }
+    }
+    return [out, kept, ids];
+  }
+
   return {
     /** Sensor `key`'s lines as drawn now: the item, as python's. */
     lines: (key) => savedItem(model.get("payload"), key),
@@ -1334,11 +1659,15 @@ export async function pageEditor(model, { glue, wasm }) {
       (model.get("payload").pixels || []).find((i) => i.object_id === key),
     /** How long each preview took to work out, in ms, the last first. */
     took: [],
-    /** Whether the page can move what `selected` names in `payload`. */
+    /** Whether the page can move what `selected` names in `payload`: a
+     *  sensor whose lines it draws, or a magnet, a coil or a group of them
+     *  python said it may (`page_field.movable`). */
     movable(selected, payload) {
+      if (selected.length !== 1) return false;
+      const field = payload?.page_field;
+      if ((field?.movable ?? []).includes(selected[0])) return true;
       return (
-        selected.length === 1 &&
-        Boolean(payload?.page_field?.sensors?.[selected[0]]) &&
+        Boolean(field?.sensors?.[selected[0]]) &&
         Boolean(savedItem(payload, selected[0]))
       );
     },
@@ -1356,6 +1685,22 @@ export async function pageEditor(model, { glue, wasm }) {
     /** `preview`'s answer to `edits`. */
     answer(edits) {
       const payload = gesture?.before ?? model.get("payload");
+      const edit = sourceEdit(payload, edits);
+      if (edit) {
+        // what stands still kept for the gesture, its grids too
+        const held = gesture ? (gesture.split ??= {}) : {};
+        const move = moveOf(payload, edit);
+        const { moved, sources } = splitSources(payload.page_field, move, held);
+        const [scene, , ids] = sourcesMovedPayload(
+          payload,
+          move,
+          moved,
+          sources,
+          held.grids,
+        );
+        const partial = [...ids, ...Object.keys(moved.sensors)];
+        return { ok: true, scene: { ...scene, partial } };
+      }
       const moved = posed(payload, edits);
       if (!moved) return { ok: false };
       const { key, sensor, pose, field, region } = moved;
@@ -1528,11 +1873,29 @@ export async function pageEditor(model, { glue, wasm }) {
     commit(edits) {
       const payload = gesture?.before ?? model.get("payload");
       gesture = null;
+      const edit = sourceEdit(payload, edits);
+      if (edit) {
+        // every sensor's lines laid again at rest, as python lays them
+        const move = moveOf(payload, edit);
+        const { moved, sources } = splitSources(payload.page_field, move, null);
+        const [next, kept] = sourcesMovedPayload(
+          payload,
+          move,
+          moved,
+          sources,
+          null,
+        );
+        rests.set(next, kept);
+        undone.push(payload);
+        redone.length = 0;
+        show(next);
+        return Promise.resolve({ ok: true });
+      }
       const moved = posed(payload, edits);
       if (!moved)
         return Promise.resolve({
           ok: false,
-          error: "a saved page moves its sensors only",
+          error: "a saved page moves its sensors, magnets and coils only",
         });
       const { key, sensor, pose, field, region } = moved;
       const sources = ready(field);
