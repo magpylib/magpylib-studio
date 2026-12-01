@@ -366,6 +366,29 @@ result is shareable and parametric rather than a one-off. **The artifact of AI
 work should be a reusable parameterised thing, not a scene.** That is §5.2's
 argument arriving from the agent side.
 
+**Independent of the host, by rule (2026-12-01).** §1 makes the package the
+product; what follows for agents. Whatever an agent or a script relies on is the
+same in every host: the builder and the scene function, the session's reads and
+field (`get_field`, `sweep`, `goal_seek`), the skill, the scene file and the
+engine's protocol. A host — VS Code, JupyterLab, a marimo notebook — shows that
+and adds its own gestures, nothing an agent needs. The 24 Copilot-only tools
+went for breaking this
+([0009](decisions.md#0009-agents-write-builder-code-through-a-skill)), and the
+hosts keep proving it: Copilot's tool API is gone from studio, marimo pair
+dropped its MCP tools for code, and Python and files outlived both.
+
+Independent is not the same everywhere at once. A feature is built in one host
+first, with its data in the engine, not in that host: R5's selection and note
+belong to the session, as `selected` already does, and VS Code is only the first
+place to click. The check: an agent in a plain terminal, with no editor open,
+reads them the way the one in VS Code does. A host with no terminal gets MCP, as
+a thin adapter over the same entry point, never a second API.
+
+What the agent gains over plain magpylib is the person's side of the loop —
+seeing the design, dragging its variables, keeping it — not a cheaper answer:
+the first eval pass (roadmap R4) passed both conditions alike, studio at about
+twice the cost.
+
 ---
 
 ## 9. Where this is wrong

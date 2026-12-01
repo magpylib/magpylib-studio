@@ -137,7 +137,10 @@ provenance:
   them inside the widget's own DOM, and what its image capture makes of the
   WebGL canvas.
 - **in VS Code**, the same channel natively: the tree's and the view's
-  selection, and a note, handed to the agent through R3's way in.
+  selection, and a note, handed to the agent through R3's way in. The selection
+  and the note live in the session, not the extension, so an agent in a plain
+  terminal reads them the same way
+  ([direction.md §8](direction.md#8-what-agents-actually-need--the-evidence-is-split)).
 
 **Then: the view in the chat, as an MCP App.** The agent builds, and the person
 sees the scene and drags its variables in the same conversation, the sliders
