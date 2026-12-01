@@ -378,11 +378,12 @@ hosts keep proving it: Copilot's tool API is gone from studio, marimo pair
 dropped its MCP tools for code, and Python and files outlived both.
 
 Independent is not the same everywhere at once. A feature is built in one host
-first, with its data in the engine, not in that host: R5's selection and note
-belong to the session, as `selected` already does, and VS Code is only the first
-place to click. The check: an agent in a plain terminal, with no editor open,
-reads them the way the one in VS Code does. A host with no terminal gets MCP, as
-a thin adapter over the same entry point, never a second API.
+first, with its data in the engine, not in that host: R5's selection and note go
+into the session (today each host keeps its own selection, the widget in
+`selected`, the extension in its tree), and VS Code is only the first place to
+click. The check: an agent in a plain terminal, with no editor open, reads them
+the way the one in VS Code does. A host with no terminal gets MCP, as a thin
+adapter over the same entry point, never a second API.
 
 What the agent gains over plain magpylib is the person's side of the loop —
 seeing the design, dragging its variables, keeping it — not a cheaper answer:

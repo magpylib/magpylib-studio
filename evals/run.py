@@ -50,6 +50,21 @@ ENVS = ROOT / "evals" / ".envs"
 RESULTS = ROOT / "evals" / "results"
 SKILL = "magpylib-studio"
 
+#: A condition that runs as another, with a different skill: `magpylib` is
+#: `plain` -- the same Python, prompt, deliverable and check -- with the skill
+#: magpylib itself ships, so that studio's skill is held against a skill and
+#: not against none.
+BASE = {"magpylib": "plain"}
+
+#: The skill each condition finds in `.claude/skills/`, by its folder name.
+SKILLS = {"studio": SKILL, "magpylib": "magpylib"}
+
+
+def base(condition):
+    """The condition the tasks know this one as."""
+    return BASE.get(condition, condition)
+
+
 #: The tools the agent has at all, the same in both conditions: no web, no
 #: subagents, no MCP servers -- the account's claude.ai connectors included.
 TOOLS = "Bash,Read,Write,Edit,Glob,Grep,Skill,TodoWrite"
@@ -117,7 +132,7 @@ def environments(rebuild=False):
             "install",
             "--python",
             str(plain / "bin" / "python"),
-            "magpylib>=6.0",
+            "magpylib>=6.2",  # the first that ships its own skill
         )
     studio = ENVS / "studio"
     wheels = ENVS / "wheel"
@@ -135,18 +150,17 @@ def environments(rebuild=False):
     return {"plain": plain, "studio": studio}
 
 
-def skill_in(venv):
+def skill_in(venv, package="magpylib_studio", skill=SKILL):
     """The skill as the installed package carries it."""
-    (found,) = glob.glob(
-        str(venv / "lib" / "python*" / "site-packages" / "magpylib_studio")
-    )
-    return pathlib.Path(found) / ".agents" / "skills" / SKILL
+    (found,) = glob.glob(str(venv / "lib" / "python*" / "site-packages" / package))
+    return pathlib.Path(found) / ".agents" / "skills" / skill
 
 
 # --- one run ----------------------------------------------------------------
 
 
 def full_prompt(task, condition):
+    condition = base(condition)
     return f"{task.prompt(condition)}\n\n{kit.FOOTER[condition]}\n"
 
 
@@ -154,10 +168,10 @@ def prepare(task, condition, work, skill=None):
     """The folder the agent starts in: the task's files, and the skill where
     Claude Code finds a project's skills."""
     work.mkdir(parents=True, exist_ok=True)
-    for name, text in task.inputs(condition).items():
+    for name, text in task.inputs(base(condition)).items():
         (work / name).write_text(text, encoding="utf-8")
-    if condition == "studio" and skill is not None:
-        shutil.copytree(skill, work / ".claude" / "skills" / SKILL)
+    if condition in SKILLS and skill is not None:
+        shutil.copytree(skill, work / ".claude" / "skills" / SKILLS[condition])
 
 
 def agent_env(venv, work=None, local=None):
@@ -234,8 +248,9 @@ def command(claude, model, budget):
     ]
 
 
-def read_transcript(lines):
-    """What a stream-json transcript says about the run."""
+def read_transcript(lines, skill=SKILL):
+    """What a stream-json transcript says about the run; `skill_read`, whether
+    the agent read the skill named `skill`."""
     out = {"tools": {}, "refusals": 0, "skill_read": False, "skills_offered": None}
     for line in lines:
         try:
@@ -257,8 +272,8 @@ def read_transcript(lines):
                 name = block.get("name", "?")
                 out["tools"][name] = out["tools"].get(name, 0) + 1
                 said = json.dumps(block.get("input", {}))
-                if (name == "Skill" and SKILL in said) or (
-                    name == "Read" and f"skills/{SKILL}" in said
+                if (name == "Skill" and f'"{skill}"' in said) or (
+                    name == "Read" and f"skills/{skill}/" in said
                 ):
                     out["skill_read"] = True
         elif kind == "user":
@@ -290,11 +305,14 @@ def read_transcript(lines):
 
 def run_one(name, task, condition, folder, args, envs):
     # A dry run has no environments: it shows the folder with the checkout's skill.
-    skill = (
-        skill_in(envs["studio"])
-        if envs
-        else ROOT / "magpylib_studio" / ".agents" / "skills" / SKILL
-    )
+    if condition == "magpylib":
+        skill = skill_in(envs["plain"], "magpylib", "magpylib") if envs else None
+    else:
+        skill = (
+            skill_in(envs["studio"])
+            if envs
+            else ROOT / "magpylib_studio" / ".agents" / "skills" / SKILL
+        )
     prompt = full_prompt(task, condition)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "prompt.md").write_text(prompt, encoding="utf-8")
@@ -316,7 +334,7 @@ def run_one(name, task, condition, folder, args, envs):
             argv,
             stdin=subprocess.PIPE,
             cwd=work,
-            env=agent_env(envs[condition], work, args.local_server),
+            env=agent_env(envs[base(condition)], work, args.local_server),
             stdout=transcript,
             stderr=stderr,
             text=True,
@@ -367,7 +385,7 @@ def _plain(value):
 
 def judge(name, task, condition, folder):
     lines = (folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()
-    read = read_transcript(lines)
+    read = read_transcript(lines, SKILLS.get(condition, SKILL))
     timing = folder / "run.json"
     slept = json.loads(timing.read_text())["slept_seconds"] if timing.is_file() else 0
     # Not a failure of the task: the agent never got to it, or was cut off --
@@ -379,7 +397,7 @@ def judge(name, task, condition, folder):
     if read.get("interrupted"):
         verdict = kit.Verdict(False, [read["interrupted"]])
     else:
-        verdict = kit.judge(task.check, folder / "work", condition)
+        verdict = kit.judge(task.check, folder / "work", base(condition))
     result = {
         "task": name,
         "kind": task.KIND,
@@ -590,7 +608,7 @@ def main(argv=None):
     for name in chosen:
         task = tasks[name]
         for condition in conditions:
-            if condition not in task.CONDITIONS:
+            if base(condition) not in task.CONDITIONS:
                 continue
             for k in range(1, args.repeats + 1):
                 folder = out / "runs" / name / f"{condition}-{k}"

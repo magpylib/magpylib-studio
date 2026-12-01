@@ -138,8 +138,8 @@ provenance:
   WebGL canvas.
 - **in VS Code**, the same channel natively: the tree's and the view's
   selection, and a note, handed to the agent through R3's way in. The selection
-  and the note live in the session, not the extension, so an agent in a plain
-  terminal reads them the same way
+  and the note go into the session, not the extension (today each host keeps its
+  own), so an agent in a plain terminal reads them the same way
   ([direction.md §8](direction.md#8-what-agents-actually-need--the-evidence-is-split)).
 
 **Then: the view in the chat, as an MCP App.** The agent builds, and the person
