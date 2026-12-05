@@ -374,8 +374,9 @@ engine's protocol. A host — VS Code, JupyterLab, a marimo notebook — shows t
 and adds its own gestures, nothing an agent needs. The 24 Copilot-only tools
 went for breaking this
 ([0009](decisions.md#0009-agents-write-builder-code-through-a-skill)), and the
-hosts keep proving it: Copilot's tool API is gone from studio, marimo pair
-dropped its MCP tools for code, and Python and files outlived both.
+hosts keep proving it: studio dropped Copilot's tool API, marimo pair moved from
+MCP tools to code in the kernel (keeping only read-only MCP tools), and Python
+and files outlived both.
 
 Independent is not the same everywhere at once. A feature is built in one host
 first, with its data in the engine, not in that host: R5's selection and note go
@@ -386,9 +387,11 @@ the way the one in VS Code does. A host with no terminal gets MCP, as a thin
 adapter over the same entry point, never a second API.
 
 What the agent gains over plain magpylib is the person's side of the loop —
-seeing the design, dragging its variables, keeping it — not a cheaper answer:
-the first eval pass (roadmap R4) passed both conditions alike, studio at about
-twice the cost.
+seeing the design, dragging its variables, keeping it — not a better or cheaper
+answer. The evals (roadmap R4) say so twice: in October (Sonnet) both conditions
+passed, studio at about twice the cost; in December (Haiku) an agent with no
+skill made unit mistakes, magpylib's own skill avoided them, and studio's skill
+gave the same answers at about 1.7× the cost of magpylib's.
 
 ---
 

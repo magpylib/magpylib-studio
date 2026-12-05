@@ -68,14 +68,66 @@ def test_the_prompt_says_what_to_leave_and_where_it_runs(name, condition):
         assert "studio" not in prompt.lower()
 
 
-def test_a_studio_folder_carries_the_skill_and_a_plain_one_does_not(tmp_path):
+@pytest.mark.parametrize(
+    ("condition", "skill"),
+    [("plain", None), ("magpylib", "magpylib"), ("studio", "magpylib-studio")],
+)
+def test_a_folder_carries_its_condition_s_skill_and_no_other(
+    condition, skill, tmp_path
+):
+    """And the magpylib condition is plain in all but the skill: its prompt."""
     task = TASKS["field_above_magnet"]
-    run.prepare(task, "studio", tmp_path / "studio", SKILL)
-    run.prepare(task, "plain", tmp_path / "plain", SKILL)
-    assert (
-        tmp_path / "studio" / ".claude" / "skills" / "magpylib-studio" / "SKILL.md"
-    ).is_file()
-    assert not (tmp_path / "plain" / ".claude").exists()
+    run.prepare(task, condition, tmp_path, SKILL)
+    skills = tmp_path / ".claude" / "skills"
+    found = sorted(path.name for path in skills.iterdir()) if skills.exists() else []
+    assert found == ([skill] if skill else [])
+    if condition == "magpylib":
+        assert run.full_prompt(task, condition) == run.full_prompt(task, "plain")
+
+
+@pytest.mark.parametrize(
+    ("skill", "said", "read"),
+    [
+        ("magpylib", {"skill": "magpylib"}, True),
+        ("magpylib", {"skill": "magpylib-studio"}, False),
+        ("magpylib", {"file_path": "/w/.claude/skills/magpylib/SKILL.md"}, True),
+        (
+            "magpylib",
+            {"file_path": "/w/.claude/skills/magpylib-studio/SKILL.md"},
+            False,
+        ),
+        ("magpylib-studio", {"skill": "magpylib"}, False),
+    ],
+)
+def test_a_skill_counts_as_read_only_when_it_is_that_skill(skill, said, read):
+    name = "Skill" if "skill" in said else "Read"
+    event = {
+        "type": "assistant",
+        "message": {"content": [{"type": "tool_use", "name": name, "input": said}]},
+    }
+    assert run.read_transcript([json.dumps(event)], skill)["skill_read"] is read
+
+
+def test_an_environment_without_magpylib_s_skill_is_refused(tmp_path):
+    """A plain environment from before magpylib shipped its skill has none to
+    give: the run stops before an agent starts, rather than running without."""
+    site = tmp_path / "lib" / "python3.13" / "site-packages" / "magpylib"
+    site.mkdir(parents=True)
+    assert run.magpylib_skill(tmp_path) is None
+    (site / ".agents" / "skills" / "magpylib").mkdir(parents=True)
+    assert run.magpylib_skill(tmp_path) is not None
+    old = tmp_path / "old"
+    (old / "lib" / "python3.13" / "site-packages" / "magpylib").mkdir(parents=True)
+    args = type("Args", (), {"claude": "claude", "model": "haiku", "budget": 1.0})
+    with pytest.raises(RuntimeError, match="no skill"):
+        run.run_one(
+            "field_above_magnet",
+            TASKS["field_above_magnet"],
+            "magpylib",
+            tmp_path / "run",
+            args,
+            {"plain": old, "studio": old},
+        )
 
 
 def test_the_agent_gets_no_more_than_the_list():

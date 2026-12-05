@@ -76,10 +76,11 @@ undo step (the plan's §4), so this step is for hosts with no file.
 
 **In a marimo notebook the way in exists already.** Through marimo pair an agent
 runs code in the kernel that holds an editable `SceneWidget`'s session, reads
-`widget.selected` and assigns it. Missing there: the view follows edits made
-through its own calls only, so a scene built against its session from outside
-leaves it stale until the next. A change hook on the session closes that — step
-2's message, in the kernel.
+`widget.selected` and assigns it; once R5 moves the selection into the session,
+`widget.selected` becomes the widget's view of it. Missing there: the view
+follows edits made through its own calls only, so a scene built against its
+session from outside leaves it stale until the next. A change hook on the
+session closes that — step 2's message, in the kernel.
 
 **MCP when a host needs it.** Only a host with no terminal — Claude Desktop,
 ChatGPT — needs an MCP server, and there running Python is new power. So it
@@ -112,9 +113,12 @@ where the agent searched one guess per turn. A Haiku pass the same day
 misreadings, of `spin` and of how to open a saved scene, both fixed in the skill
 and the error messages; studio still cost about twice plain on a one-off sweep.
 Its reading: for a one-off calculation an agent with plain magpylib is cheaper;
-studio's case is the design a person goes on working on. **Next:** a
-multi-variable search in the skill, measured again; three runs each for a
-spread; the other ten tasks.
+studio's case is the design a person goes on working on. **2026-12-01, Haiku,
+three conditions** (the multi-variable search in the skill by then; a `magpylib`
+condition added, plain with magpylib's own skill): on the eight shared tasks no
+skill passed 6/8, failing on units; magpylib's skill 8/8 at $0.060; studio 8/8
+at $0.103, about 1.7× — the October reading holds against a skill too. **Next:**
+three runs each for a spread; the other ten tasks.
 
 ### R5 — Pointing at the scene, then the view in the chat
 

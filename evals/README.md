@@ -10,10 +10,16 @@ magpylib itself is counted rather than argued (`docs/roadmap.md` R4,
 One task, in one condition, in a folder of its own, with Claude Code headless
 (`claude -p`) as the agent:
 
-| condition | Python has                                | the folder has                                       |
-| --------- | ----------------------------------------- | ---------------------------------------------------- |
-| `plain`   | magpylib, from PyPI                       | the task's files                                     |
-| `studio`  | magpylib-studio, built from this checkout | the task's files, and the skill in `.claude/skills/` |
+| condition  | Python has                                | the folder has                                                  |
+| ---------- | ----------------------------------------- | --------------------------------------------------------------- |
+| `plain`    | magpylib, from PyPI                       | the task's files                                                |
+| `magpylib` | the same as `plain`                       | the task's files, and magpylib's own skill in `.claude/skills/` |
+| `studio`   | magpylib-studio, built from this checkout | the task's files, and studio's skill in `.claude/skills/`       |
+
+`magpylib` is `plain` with the skill magpylib ships (since 6.2): the same
+prompt, deliverable and check, so that studio's skill is held against a skill
+and not only against none. A plain environment whose magpylib carries no skill
+is built again.
 
 Both get the task as a person would ask it, and the same setting, kept apart
 from this machine's own Claude Code and from this checkout:
@@ -26,13 +32,13 @@ from this machine's own Claude Code and from this checkout:
 - **Tools:** the file tools, Bash and Skill. No web, no subagents, no MCP
   servers (`--strict-mcp-config`: the account's claude.ai connectors too), and
   only project settings, so no user skills, plugins or memory. Claude Code's own
-  built-in skills remain, the same in both conditions.
+  built-in skills remain, the same in every condition.
 - **Shell commands run in Claude Code's sandbox:** they write only in the folder
   and its temp directory, reach no network, cannot ask to leave it, and a
   machine where it cannot start fails the run.
 - **Permissions are checked, never bypassed** (`dontAsk`: whatever would ask is
   refused). A command that chains or pipes several steps is one that asks, so
-  both conditions are told: write files with the file tools and run one plain
+  every condition is told: write files with the file tools and run one plain
   command at a time. Told nothing, an agent read a refusal as Python being off
   limits and stopped with its fix written and never run.
 
@@ -45,14 +51,14 @@ the refusals the builder raised, and whether the skill was read.
 
 | task                 | kind     | conditions | asks for                                                         |
 | -------------------- | -------- | ---------- | ---------------------------------------------------------------- |
-| `field_above_magnet` | analysis | both       | one number off one magnet: the baseline                          |
-| `sensor_at_field`    | analysis | both       | where on a magnet's axis \|B\| is 50 mT                          |
-| `sweep_gap`          | analysis | both       | Bz between two magnets of a given scene, over five gaps          |
-| `halbach_uniformity` | analysis | both       | centre field and spread between the rings of the Halbach example |
-| `halbach_stack`      | design   | both       | 0.1 T uniform to 3 % from 10 mm cubes, which takes stacked rings |
-| `coil_target`        | design   | both       | 1 mT on axis 50 mm out, within limits on loops, current, size    |
-| `checkerboard`       | design   | both       | a 4 × 4 board of alternating cubes                               |
-| `halbach_twelve`     | edit     | both       | the example's rings made twelve magnets, the rest as it was      |
+| `field_above_magnet` | analysis | all        | one number off one magnet: the baseline                          |
+| `sensor_at_field`    | analysis | all        | where on a magnet's axis \|B\| is 50 mT                          |
+| `sweep_gap`          | analysis | all        | Bz between two magnets of a given scene, over five gaps          |
+| `halbach_uniformity` | analysis | all        | centre field and spread between the rings of the Halbach example |
+| `halbach_stack`      | design   | all        | 0.1 T uniform to 3 % from 10 mm cubes, which takes stacked rings |
+| `coil_target`        | design   | all        | 1 mT on axis 50 mm out, within limits on loops, current, size    |
+| `checkerboard`       | design   | all        | a 4 × 4 board of alternating cubes                               |
+| `halbach_twelve`     | edit     | all        | the example's rings made twelve magnets, the rest as it was      |
 | `repair_refused`     | studio   | studio     | a builder script that loops over a variable, made to work        |
 | `make_parametric`    | studio   | studio     | a plain ring turned into a scene with `n` and `radius` sliders   |
 
@@ -66,7 +72,7 @@ fails in CI.
 
 ```sh
 .venv/bin/python evals/run.py --dry-run           # the folders and commands only
-.venv/bin/python evals/run.py --tasks sweep_gap   # one task, both conditions
+.venv/bin/python evals/run.py --tasks sweep_gap   # one task, every condition
 .venv/bin/python evals/run.py --repeats 3         # everything, three times
 .venv/bin/python evals/run.py --recheck evals/results/<run>   # check again, no agent
 ```

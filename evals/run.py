@@ -1,6 +1,6 @@
 """Run the magnetics tasks with a coding agent, and count how it does.
 
-    python evals/run.py                      # every task, both conditions, once
+    python evals/run.py                      # every task, every condition, once
     python evals/run.py --tasks sweep_gap --repeats 3
     python evals/run.py --dry-run            # the folders and the commands, no agent
     python evals/run.py --recheck evals/results/<run>   # check again, no agent
@@ -8,13 +8,15 @@
 Each run is one task in one condition, in a folder of its own, with Claude
 Code headless (`claude -p`) as the agent:
 
-- **plain**: Python with magpylib, from PyPI;
+- **plain**: Python with magpylib, from PyPI, and no skill;
+- **magpylib**: the same Python, prompt and check as plain, and the skill
+  magpylib ships in the folder's `.claude/skills/`, where `uvx library-skills`
+  would put it: studio's skill is held against a skill, not only against none;
 - **studio**: Python with magpylib-studio built from this checkout, as a wheel,
-  and its skill in the folder's `.claude/skills/`, where `uvx library-skills`
-  would put it.
+  and its skill in `.claude/skills/`.
 
 The agent gets the task as a person would ask it, the files it starts from,
-and the same tools in both conditions: reading and writing files in its
+and the same tools in every condition: reading and writing files in its
 folder, and running Python. Nothing else of this machine's Claude Code setup
 comes along: only project settings are read, so no user skills, plugins or
 memory. What it leaves is checked by the task's own check, which builds the
@@ -22,7 +24,7 @@ design again rather than trusting what the agent says it did.
 
 Recorded per run: whether the check passed and why, turns, tokens, cost,
 time, the refusals the builder raised, and whether the skill was read.
-`summary.md` sets the two conditions side by side.
+`summary.md` sets the conditions side by side.
 """
 
 import argparse
@@ -124,7 +126,13 @@ def environments(rebuild=False):
     from this checkout every time, so it is what the checkout says now."""
     ENVS.mkdir(parents=True, exist_ok=True)
     plain = ENVS / "plain"
-    if rebuild or not (plain / "bin" / "python").exists():
+    stale = (plain / "bin" / "python").exists() and magpylib_skill(plain) is None
+    if stale:
+        # an environment from before magpylib shipped its skill (5.2.3 on
+        # 2026-10-08): reused, it would run plain on an old magpylib and leave
+        # the magpylib condition without its skill
+        print(f"{plain}: its magpylib carries no skill; building it again")
+    if rebuild or stale or not (plain / "bin" / "python").exists():
         _uv("venv", "--clear", "--python", "3.13", str(plain))
         # the magpylib the studio condition gets
         _uv(
@@ -151,9 +159,16 @@ def environments(rebuild=False):
 
 
 def skill_in(venv, package="magpylib_studio", skill=SKILL):
-    """The skill as the installed package carries it."""
-    (found,) = glob.glob(str(venv / "lib" / "python*" / "site-packages" / package))
-    return pathlib.Path(found) / ".agents" / "skills" / skill
+    """The skill as the installed package carries it, or None when the package
+    or its skill is not there."""
+    found = glob.glob(str(venv / "lib" / "python*" / "site-packages" / package))
+    path = pathlib.Path(found[0]) / ".agents" / "skills" / skill if found else None
+    return path if path is not None and path.is_dir() else None
+
+
+def magpylib_skill(venv):
+    """The skill magpylib ships (since 6.2), in `venv`, or None."""
+    return skill_in(venv, "magpylib", "magpylib")
 
 
 # --- one run ----------------------------------------------------------------
@@ -303,23 +318,35 @@ def read_transcript(lines, skill=SKILL):
     return out
 
 
-def run_one(name, task, condition, folder, args, envs):
-    # A dry run has no environments: it shows the folder with the checkout's skill.
+def condition_skill(condition, envs):
+    """The skill folder `condition` copies into the run's folder: from the
+    installed package, or, in a dry run with no environments, studio's from
+    this checkout and magpylib's from a plain environment built before."""
     if condition == "magpylib":
-        skill = skill_in(envs["plain"], "magpylib", "magpylib") if envs else None
-    else:
-        skill = (
-            skill_in(envs["studio"])
-            if envs
-            else ROOT / "magpylib_studio" / ".agents" / "skills" / SKILL
-        )
+        return magpylib_skill(envs["plain"] if envs else ENVS / "plain")
+    if condition == "studio":
+        if envs:
+            return skill_in(envs["studio"])
+        return ROOT / "magpylib_studio" / ".agents" / "skills" / SKILL
+    return None
+
+
+def run_one(name, task, condition, folder, args, envs):
+    skill = condition_skill(condition, envs)
+    if condition in SKILLS and skill is None and envs:
+        msg = f"{condition}: the installed package carries no skill to give the agent"
+        raise RuntimeError(msg)
     prompt = full_prompt(task, condition)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "prompt.md").write_text(prompt, encoding="utf-8")
     argv = command(args.claude, args.model, args.budget)
     if args.dry_run:
         prepare(task, condition, folder / "work", skill)
-        print(f"{name} [{condition}]: {' '.join(argv[:2])} … in {folder / 'work'}")
+        unshown = " (its skill not shown: no plain environment yet)"
+        note = unshown if condition in SKILLS and skill is None else ""
+        print(
+            f"{name} [{condition}]: {' '.join(argv[:2])} … in {folder / 'work'}{note}"
+        )
         return None
     # The agent works outside this checkout: inside it, Claude Code would take
     # the repository for its project -- its memory, its settings -- and the
@@ -517,7 +544,7 @@ def main(argv=None):
     tasks = all_tasks()
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--tasks", help="comma-separated task names (default: all)")
-    parser.add_argument("--conditions", default="plain,studio")
+    parser.add_argument("--conditions", default="plain,magpylib,studio")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--model", default="sonnet")
     parser.add_argument(
