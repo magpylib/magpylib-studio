@@ -62,7 +62,7 @@ repos:
       - id: trailing-whitespace
 
   - repo: https://github.com/rbubley/mirrors-prettier
-    rev: "v3.9.10"
+    rev: "v3.10.2"
     hooks:
       - id: prettier
         types_or: [yaml, markdown, html, css, javascript, json]
@@ -74,7 +74,7 @@ repos:
         exclude: (^|/)\.vscode/|/jsconfig\.json$|^magpylib_studio/\.agents/skills/magpylib-studio/references/api\.md$
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: "v0.17.3"
+    rev: "v0.17.6"
     hooks:
       - id: ruff-check
         args: ["--fix"]
@@ -86,7 +86,7 @@ repos:
   # file it commits -- the working copy too, so a run's outputs are gone once
   # the notebook is committed; run it again to see them.
   - repo: https://github.com/kynan/nbstripout
-    rev: "0.9.1"
+    rev: "0.9.2"
     hooks:
       - id: nbstripout
 
@@ -106,6 +106,6 @@ repos:
         additional_dependencies: ["validate-pyproject-schema-store[all]"]
 
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: "0.39.0"
+    rev: "0.40.0"
     hooks:
       - id: check-github-workflows
